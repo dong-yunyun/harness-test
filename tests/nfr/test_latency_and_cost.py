@@ -176,5 +176,9 @@ def test_n8_event_fields_present(make_stub, tmp_path: Path) -> None:
     ):
         assert fields[key] not in ("", None)
     # 事件行只出现在终端，不写入记录文件
-    record_file = next((tmp_path / "records").glob("session-*.jsonl"))
+    records_dir = tmp_path / "records"
+    found = sorted(records_dir.glob("session-*.jsonl")) if records_dir.exists() else []
+    assert found, f"未生成记录文件；stdout=\n{run.stdout}\nstderr=\n{run.stderr}"
+    record_file = found[0]
     assert "事件：" not in record_file.read_text(encoding="utf-8")
+

@@ -93,7 +93,10 @@ def test_scan_runtime_outputs(make_stub, tmp_path: Path) -> None:
         config_path=tmp_path / "absent.json",
     )
     assert run.code == 0
-    record_file = next((tmp_path / "records").glob("session-*.jsonl"))
+    records_dir = tmp_path / "records"
+    found = sorted(records_dir.glob("session-*.jsonl")) if records_dir.exists() else []
+    assert found, f"未生成记录文件；stdout=\n{run.stdout}\nstderr=\n{run.stderr}"
+    record_file = found[0]
     outputs = {
         "stdout": run.stdout,
         "stderr": run.stderr,
@@ -151,7 +154,10 @@ def test_record_has_no_secret_fields(make_stub, tmp_path: Path) -> None:
         config_path=tmp_path / "absent.json",
     )
     assert run.code == 0
-    record_file = next((tmp_path / "records").glob("session-*.jsonl"))
+    records_dir = tmp_path / "records"
+    found = sorted(records_dir.glob("session-*.jsonl")) if records_dir.exists() else []
+    assert found, f"未生成记录文件；stdout=\n{run.stdout}\nstderr=\n{run.stderr}"
+    record_file = found[0]
     import json
 
     for line in record_file.read_text(encoding="utf-8").splitlines():
@@ -167,3 +173,4 @@ def test_record_has_no_secret_fields(make_stub, tmp_path: Path) -> None:
             "tokens",
             "usageStatus",
         }
+
