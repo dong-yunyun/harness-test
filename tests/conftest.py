@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -17,6 +18,15 @@ import pytest
 
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent
+
+# 覆盖率数据文件默认落在项目根，在只读/受限执行环境（如需求流程的沙箱化 `req_verify`）
+# 下无法写入；这里提前把它重定向到系统临时目录。必须在 pytest-cov 启动 coverage 之前
+# 生效，所以放在 conftest 模块顶层（pytest 在 pytest_load_initial_conftests 阶段就导入它）。
+# 显式设置过 COVERAGE_FILE 时尊重外部配置。
+os.environ.setdefault(
+    "COVERAGE_FILE", str(Path(tempfile.gettempdir()) / "chat-harness.coverage")
+)
+
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 

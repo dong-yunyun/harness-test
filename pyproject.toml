@@ -27,7 +27,9 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+# `-p no:cacheprovider`：不向项目目录写 .pytest_cache（受限执行环境下会被拒绝并产生告警）
+# `-p cov_bootstrap`：在 pytest-cov 启动覆盖率之前，把数据文件重定向到可写临时目录
+addopts = "-ra --strict-markers -p no:cacheprovider -p cov_bootstrap"
 markers = [
     "nfr: 非功能指标（离线桩驱动）",
 ]
