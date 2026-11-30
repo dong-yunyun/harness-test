@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import tempfile
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -36,15 +37,32 @@ FALLBACK_TMP_ROOT = REPO_ROOT / ".pytest-tmp"
 
 
 def _new_case_dir() -> Path:
-    """系统临时目录优先，失败时回落到仓库内 `.pytest-tmp/`（均新建目录）。"""
-    for base in (None, FALLBACK_TMP_ROOT):
+    """为单个用例新建独立临时目录。
+
+    注意：**不要用 `tempfile.mkdtemp`**。它在 Windows 上会创建"仅所有者"的受保护 DACL，
+    丢掉父目录的继承 ACE；在受限执行环境（如把构建/测试命令放进沙箱运行）里，沙箱授予
+    临时根目录的继承写权限因此丢失，导致目录内任何写入都 `PermissionError`。
+    `Path.mkdir()` 使用默认权限、继承父目录 DACL，因此两种环境都可用。
+    """
+    bases = [Path(tempfile.gettempdir()), FALLBACK_TMP_ROOT]
+    last_error: OSError | None = None
+    for base in bases:
         try:
-            if base is not None:
-                base.mkdir(parents=True, exist_ok=True)
-            return Path(tempfile.mkdtemp(prefix="chat-harness-case-", dir=base))
-        except OSError:
+            base.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # pragma: no cover - 极端环境
+            last_error = exc
             continue
-    raise RuntimeError("无法创建临时目录")
+        for _ in range(10):
+            candidate = base / f"chat-harness-case-{uuid.uuid4().hex[:10]}"
+            try:
+                candidate.mkdir()
+                return candidate
+            except FileExistsError:  # pragma: no cover - 名字冲突
+                continue
+            except OSError as exc:
+                last_error = exc
+                break
+    raise RuntimeError(f"无法创建临时目录：{last_error}")
 
 
 @pytest.fixture()
