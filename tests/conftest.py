@@ -1,18 +1,49 @@
-"""共享测试夹具：把 `tests/` 加入 sys.path，并提供桩服务、临时记录目录、假时钟等。"""
+"""共享测试夹具：把 `tests/` 加入 sys.path，并提供桩服务、临时记录目录、假时钟等。
+
+`tmp_path` 被本文件覆盖：pytest 默认的 basetemp 位于系统临时目录的共享子目录
+（`<tmp>/pytest-of-<user>`），在受限（write-restricted）执行环境下可能因残留目录 ACL
+而无法读写；这里改为**每次用例新建独立临时目录**，保证离线、可重复、互不干扰。
+"""
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 TESTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_DIR.parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 from support import drivers, stub_server  # noqa: E402
+
+FALLBACK_TMP_ROOT = REPO_ROOT / ".pytest-tmp"
+
+
+def _new_case_dir() -> Path:
+    """系统临时目录优先，失败时回落到仓库内 `.pytest-tmp/`（均新建目录）。"""
+    for base in (None, FALLBACK_TMP_ROOT):
+        try:
+            if base is not None:
+                base.mkdir(parents=True, exist_ok=True)
+            return Path(tempfile.mkdtemp(prefix="chat-harness-case-", dir=base))
+        except OSError:
+            continue
+    raise RuntimeError("无法创建临时目录")
+
+
+@pytest.fixture()
+def tmp_path() -> Iterator[Path]:
+    path = _new_case_dir()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 @pytest.fixture()
