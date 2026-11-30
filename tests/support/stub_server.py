@@ -58,7 +58,12 @@ class StubTurn:
 
 @dataclass
 class StubPlan:
-    """剧本序列；turns 用尽后按 repeat_last 决定是否重复最后一项。"""
+    """剧本序列。
+
+    `repeat_last` 决定剧本用尽后的行为，两个分支**语义不同**：
+    - `True`：继续重复最后一项（用于"无限轮次"的常规会话）；
+    - `False`：视为用例剧本不足，直接报错（避免用例静默依赖"重复最后一项"而掩盖剧本缺陷）。
+    """
 
     turns: list[StubTurn] = field(default_factory=list)
     repeat_last: bool = False
@@ -66,11 +71,14 @@ class StubPlan:
     def turn_at(self, index: int) -> StubTurn:
         if not self.turns:
             return StubTurn()
-        if index < len(self.turns):
+        if 0 <= index < len(self.turns):
             return self.turns[index]
         if self.repeat_last:
             return self.turns[-1]
-        return self.turns[-1]
+        raise RuntimeError(
+            f"桩剧本已用尽：第 {index + 1} 次请求，但只提供了 {len(self.turns)} 个回合，"
+            "且 repeat_last=False（请补足剧本或显式允许重复最后一项）"
+        )
 
 
 class _Handler(BaseHTTPRequestHandler):

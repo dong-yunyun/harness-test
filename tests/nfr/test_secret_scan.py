@@ -9,11 +9,13 @@
 REQ-010 与澄清件 §11 不计入本需求验收范围，故不参与扫描。
 
 "完整密钥" 判定用真实密钥形态（`sk-` 后接 20 位以上连续标识符字符，DeepSeek 实际为
-32 位十六进制）。测试资产中的短伪值（如 `sk-fake-key`）不构成可用密钥，也不匹配该形态。
+32 位十六进制）。本文件使用的伪密钥**故意做成可被该形态命中的样子**（`sk-` + 32 位十六
+进制，运行期拼接），否则"密钥值绝不回显"的断言会退化为恒真；它显然不是真实密钥。
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -22,8 +24,12 @@ import pytest
 from chat_harness import transport as transport_module
 from support import drivers, stub_server
 
-FAKE_KEY = "sk-fake-key"
-#: 真实密钥形态：sk- + 20 位以上连续标识符字符（不匹配短伪值与 `sk-****`）
+#: 伪密钥：运行期拼成 `sk-` + 32 位十六进制，可被下面的"完整密钥形态"正则命中，
+#: 但显然不是真实密钥（全 0）。拼接而非字面量，避免被仓库扫描（含本文件）误判。
+FAKE_KEY = "sk-" + "0" * 32
+#: 错误体注入用的伪密钥（24 位十六进制形态，同样运行期拼接）。
+INJECTED_KEY = "sk-" + "abcdef" * 4
+#: 真实密钥形态：sk- + 20 位以上连续标识符字符（不匹配 `sk-****`）
 KEY_PATTERN = re.compile(r"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +78,8 @@ def test_scan_project_documents() -> None:
 
 # --- 扫描 ③：运行输出（stdout/stderr/记录/事件行） ---
 def test_scan_runtime_outputs(make_stub, tmp_path: Path) -> None:
+    # 前置自检：伪密钥必须能被"完整密钥形态"命中，否则下面的断言会退化为恒真
+    assert _scan(FAKE_KEY) == [FAKE_KEY]
     stub = make_stub(
         stub_server.StubPlan(
             turns=[stub_server.sse_turn(["正常回复"], usage={"prompt_tokens": 2, "completion_tokens": 3})],
@@ -105,12 +113,15 @@ def test_scan_runtime_outputs(make_stub, tmp_path: Path) -> None:
     }
     for name, text in outputs.items():
         assert _scan(text) == [], f"{name} 含完整密钥形态"
-        assert FAKE_KEY not in text or name == "stdout"  # 密钥值绝不回显
+        # 无条件断言：密钥值绝不回显到任何输出面（不允许 or 短路）
+        assert FAKE_KEY not in text, f"{name} 回显了密钥值（口径为零明文）"
 
 
 # --- DTC-036：错误分支也不回显密钥 ---
 def test_scan_error_branch_outputs(make_stub, tmp_path: Path) -> None:
-    injected = b'{"error":{"message":"invalid key sk-abcdef123456 used"}}'
+    # 注入片段必须是"完整密钥形态"，才能证明脱敏真的发生在密钥值上
+    assert _scan(INJECTED_KEY) == [INJECTED_KEY]
+    injected = json.dumps({"error": {"message": f"invalid key {INJECTED_KEY} used"}}).encode()
     stub = make_stub(
         stub_server.StubPlan(turns=[stub_server.StubTurn(status=401, error_body=injected)])
     )
@@ -128,7 +139,8 @@ def test_scan_error_branch_outputs(make_stub, tmp_path: Path) -> None:
         config_path=tmp_path / "absent.json",
     )
     assert run.code == 3
-    assert "sk-abcdef123456" not in run.stderr
+    assert INJECTED_KEY not in run.stdout
+    assert INJECTED_KEY not in run.stderr
     assert "sk-****" in run.stderr  # 注入片段按脱敏形态呈现
     assert _scan(run.stdout) == []
     assert _scan(run.stderr) == []

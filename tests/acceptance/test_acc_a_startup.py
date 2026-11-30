@@ -222,17 +222,39 @@ def test_tc010_readme_and_launcher_contract() -> None:
     assert "首次使用" in readme
     for token in ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL", "/help", "/reset", "/exit"):
         assert token in readme
-    # 七类错误 → 8 个非零退出码（2/3/4/5/6/8/9/10）在文档中逐一出现
-    for code in ("2", "3", "4", "5", "6", "8", "9", "10"):
-        assert f"| {code} |" in readme, f"README 错误表缺少退出码 {code}"
-    assert "1 内部错误" in readme and "7 非交互输入" in readme and "0 正常退出" in readme
+
+    # 解析 README「七类错误与退出码」表：按列结构判定，而不是匹配某种排版字符串
+    section = readme.split("## 七类错误与退出码", 1)
+    assert len(section) == 2, "README 缺少「七类错误与退出码」章节"
+    table = section[1].split("\n## ", 1)[0]
+    rows = []
+    for line in table.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) != 3 or not cells[2].isdigit():
+            continue  # 跳过表头与分隔行
+        rows.append(cells)
+    assert len(rows) == 8, f"错误表应为 8 行（七类、网络类拆 4/9），实际 {len(rows)} 行"
+    assert {row[2] for row in rows} == {"2", "3", "4", "5", "6", "8", "9", "10"}
+    assert all(row[0] and row[1] for row in rows), "错误表每行都必须有场景与提示要点"
+
+    # 补充退出码（0/1/7）在同章节显式声明
+    for token in ("0 正常退出", "1 内部错误", "7 非交互输入"):
+        assert token in table, f"README 缺少补充退出码 {token!r}"
     acc.assert_no_complete_key(readme, "README")
 
-    launcher = (acc.PROJECT_ROOT / "harness.cmd").read_text(encoding="utf-8", errors="replace")
-    assert "PYTHONPATH" in launcher
-    assert "chat_harness" in launcher
-    assert "%*" in launcher  # 参数透传
-    assert "exit" in launcher.lower()  # 透传退出码
+    # 启动器：逐行判定设置 PYTHONPATH、模块入口与退出码透传（不靠弱化子串匹配）
+    launcher_lines = [
+        line.strip().lower()
+        for line in (acc.PROJECT_ROOT / "harness.cmd").read_text(encoding="utf-8", errors="replace").splitlines()
+        if line.strip()
+    ]
+    assert "@echo off" in launcher_lines
+    assert 'set "pythonpath=%~dp0src"' in launcher_lines
+    assert "python -m chat_harness %*" in launcher_lines
+    assert "exit /b %errorlevel%" in launcher_lines
 
 
 # --- TC-011（独立异常）/ REQ-006：本地配置损坏 → 退出码 2，且不修改该文件 ---
