@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chat-harness"
+version = "0.1.0"
+description = "本机终端交互式多轮对话 harness（deepseek-flash 观测用）"
+readme = "README.md"
+requires-python = ">=3.11"
+# 运行期零第三方依赖：仅使用 Python 标准库。
+dependencies = []
+
+[project.optional-dependencies]
+# 仅开发/测试期使用，不进入运行时。
+test = [
+    "pytest>=7.4,<9",
+    "pytest-cov>=4.1,<6",
+]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "nfr: 非功能指标（离线桩驱动）",
+]
+
+[tool.coverage.run]
+omit = [
+    "src/chat_harness/__main__.py",
+    "src/chat_harness/__init__.py",
+]
+
+[tool.coverage.report]
+show_missing = true

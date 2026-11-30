@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+
+# 测试与覆盖率
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# 需求流程插件快照（M1：防止在代码目录里再次误生成，阻断含明文需求原文的文件外泄）
+.requirements/
+docs/
+
+# 其它工具缓存
+.mypy_cache/
+.ruff_cache/
+.codegraph/
+.opencode/
+node_modules/
