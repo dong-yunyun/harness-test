@@ -34,8 +34,9 @@ def make_store(tmp_path: Path, clock: FakeClock | None = None) -> tuple[SessionS
 
 
 # --- TP-004 / 假设 A-01：别名合法性 ---
-@pytest.mark.parametrize("alias", ["工作", "life", "会话-1", "a_b", "A1", "工作2"])
+@pytest.mark.parametrize("alias", ["工作", "life", "会话-1", "a_b", "A1", "工作2", "2"])
 def test_validate_alias_accepts(alias: str) -> None:
+    # 设计 A-01 允许纯数字别名；resolve 的顺序保证它不会被序号遮蔽（见下）
     assert validate_alias(alias) == (True, None)
 
 
@@ -136,6 +137,38 @@ def test_resolve_by_id_alias_and_ordinal(tmp_path: Path) -> None:
     assert store.resolve(first.session_id).snapshot.session_id == first.session_id  # type: ignore[union-attr]
     assert store.resolve("工作").snapshot.session_id == first.session_id  # type: ignore[union-attr]
     assert store.resolve("1").snapshot.session_id == second.session_id  # 最近使用在前  # type: ignore[union-attr]
+
+
+def test_resolve_numeric_alias_beats_ordinal(tmp_path: Path) -> None:
+    # 设计 §5.3：ID → 别名（含纯数字别名）→ 序号；别名存在时纯数字不再解释成序号
+    store, clock = make_store(tmp_path)
+    numeric = store.new("2").snapshot
+    assert numeric is not None
+    clock.advance(1)
+    middle = store.new("生活").snapshot
+    clock.advance(1)
+    newest = store.new("工作").snapshot
+    assert middle is not None and newest is not None
+
+    # 列表按最近使用降序：工作、生活、别名 2 → 序号 2 指向「生活」
+    assert [item.session_id for item in store.list_sessions()] == [
+        newest.session_id,
+        middle.session_id,
+        numeric.session_id,
+    ]
+    hit = store.resolve("2")
+    assert hit.kind is OutcomeKind.OK
+    assert hit.snapshot.session_id == numeric.session_id  # 命中别名而非序号
+
+    # 别名不存在时，纯数字才回退为序号（"3" → 列表第 3 个 = 别名 2 的会话）
+    fallback = store.resolve("3")
+    assert fallback.kind is OutcomeKind.OK
+    assert fallback.snapshot.session_id == numeric.session_id
+
+    # 无同名别名的纯数字仍按序号解析（"1" → 工作）
+    ordinal = store.resolve("1")
+    assert ordinal.kind is OutcomeKind.OK
+    assert ordinal.snapshot.session_id == newest.session_id
 
 
 def test_resolve_duplicate_alias_picks_most_recently_used(tmp_path: Path) -> None:

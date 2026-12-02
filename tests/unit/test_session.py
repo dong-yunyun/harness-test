@@ -84,3 +84,23 @@ def test_wb033_large_values_not_truncated() -> None:
     ledger = UsageLedger()
     ledger.add(9_999_999, 9_999_999)
     assert ledger.totals() == (9_999_999, 9_999_999)
+
+
+# --- F-012：恢复走公开方法，累计值覆盖且逐轮增量清空 ---
+def test_usage_ledger_restore_replaces_totals_and_clears_deltas() -> None:
+    ledger = UsageLedger()
+    ledger.add(1, 2)
+    ledger.add(None, None)
+    assert ledger.deltas != ()
+
+    ledger.restore(120, 340, 2)
+
+    assert ledger.totals() == (120, 340)
+    assert ledger.unavailable_turns == 2
+    assert ledger.has_unavailable is True
+    assert ledger.deltas == ()  # 逐轮增量不跨进程保存
+
+    # 恢复后继续累加仍从快照累计值起算
+    ledger.add(5, 6)
+    assert ledger.totals() == (125, 346)
+    assert ledger.unavailable_turns == 2

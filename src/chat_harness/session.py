@@ -89,6 +89,18 @@ class UsageLedger:
         self._deltas.append(delta)
         return delta
 
+    def restore(self, in_total: int, out_total: int, unavailable_turns: int) -> None:
+        """用快照里的累计值重置台账（切换 / 启动恢复的唯一入口）。
+
+        快照只保存累计值、不保存逐轮增量，所以恢复时同时清空 `_deltas`，保证
+        `totals()` 与 `deltas` 口径一致。私有字段只在类内清理，调用方
+        （`session_store.apply`）不再直接触碰 `_deltas`。
+        """
+        self.in_total = int(in_total)
+        self.out_total = int(out_total)
+        self.unavailable_turns = int(unavailable_turns)
+        self._deltas.clear()
+
     def totals(self) -> tuple[int, int]:
         return self.in_total, self.out_total
 

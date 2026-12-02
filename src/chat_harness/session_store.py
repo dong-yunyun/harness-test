@@ -152,11 +152,8 @@ def apply(snapshot: SessionSnapshot, session: Session, ledger: UsageLedger) -> N
     session.messages = [Message(message.role, message.content) for message in snapshot.messages]
     session.turn_no = int(snapshot.turn_no)
     session.completed_turns = int(snapshot.completed_turns)
-    ledger.in_total = int(snapshot.in_total)
-    ledger.out_total = int(snapshot.out_total)
-    ledger.unavailable_turns = int(snapshot.unavailable_turns)
-    # 逐轮增量不跨进程保存（快照只存累计）；清空以免 totals 与 deltas 口径不一致
-    ledger._deltas.clear()
+    # 台账通过公开方法装回：累计值覆盖、逐轮增量清空（快照只存累计）
+    ledger.restore(snapshot.in_total, snapshot.out_total, snapshot.unavailable_turns)
 
 
 def snapshot_of(
@@ -288,25 +285,30 @@ class SessionStore:
         return snapshots
 
     def resolve(self, key: str) -> StoreOutcome:
-        """解析目标会话：ID → 别名（最近使用）→ 序号（1 起，按 `list_sessions` 顺序）。"""
+        """解析目标会话：**ID 精确 → 别名（含纯数字别名，最近使用）→ 数字序号**（1 起）。
+
+        顺序与设计 §5.3 一致：先做 ID 精确匹配，再按别名匹配（纯数字别名同样参与），
+        仅当没有同名别名时才把纯数字解释为 `list_sessions()` 的序号。因此 `/new 2`
+        建出的别名 `2` 不会被序号分支遮蔽，`/switch 2` 命中该别名。
+        """
         text = str(key).strip()
         if not text:
             return StoreOutcome(OutcomeKind.NOT_FOUND, None, "目标为空", text)
         if _ID_RE.match(text):
             return self.load(text)
+        snapshots = self.list_sessions()
+        match = next(
+            (snapshot for snapshot in snapshots if snapshot.alias == text),
+            None,
+        )
+        if match is not None:
+            return self.load(match.session_id)
         if text.isdigit():
-            snapshots = self.list_sessions()
             index = int(text)
             if not 1 <= index <= len(snapshots):
                 return StoreOutcome(OutcomeKind.INVALID_ORDINAL, None, text, str(len(snapshots)))
             return self.load(snapshots[index - 1].session_id)
-        match = next(
-            (snapshot for snapshot in self.list_sessions() if snapshot.alias == text),
-            None,
-        )
-        if match is None:
-            return StoreOutcome(OutcomeKind.NOT_FOUND, None, text, text)
-        return self.load(match.session_id)
+        return StoreOutcome(OutcomeKind.NOT_FOUND, None, text, text)
 
     # --- 写入 ---
     def save(self, snapshot: SessionSnapshot) -> StoreOutcome:

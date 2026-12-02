@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import io
+import json
 from pathlib import Path
 
 import pytest
@@ -335,6 +337,34 @@ def test_app_new_invalid_alias_and_missing_target(tmp_path: Path) -> None:
     assert run.code == 0
     assert run.stdout.count("别名不合法") == 2
     assert run.stdout.count("会话不存在：不存在") == 2
+
+
+def test_app_new_invalid_alias_skips_persist_and_timestamps(tmp_path: Path) -> None:
+    """F-013：非法别名在落盘之前被拦截——磁盘无新文件，当前快照 lastUsedAt 不变。"""
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None and deps.snapshot is not None
+    sessions = tmp_path / "sessions"
+    before_files = sorted(path.name for path in sessions.iterdir())
+    assert isinstance(deps.clock, FakeClock)
+    deps.clock.advance(60)  # 若发生落盘，lastUsedAt 会变成新时间
+    before_last_used = deps.snapshot.last_used_at
+
+    out = drivers.TTYStringIO()
+    err = io.StringIO()
+    io_bundle = app_module.AppIO(stdin=drivers.ScriptedInput([]), stdout=out, stderr=err)
+    app_module._handle_new("有 空格", io_bundle, deps)
+
+    assert "别名不合法" in out.getvalue()
+    assert "未创建会话" in out.getvalue()
+    assert err.getvalue() == ""
+    # 未产生任何文件写入（既没有新快照，也没有重写当前快照或指针）
+    assert sorted(path.name for path in sessions.iterdir()) == before_files
+    assert deps.snapshot.last_used_at == before_last_used
+    assert deps.store.degraded is False
+    stored = json.loads(
+        (sessions / f"{deps.snapshot.session_id}.json").read_text(encoding="utf-8")
+    )
+    assert stored["lastUsedAt"] == before_last_used
 
 
 def test_app_help_with_extra_argument_is_rejected(tmp_path: Path) -> None:

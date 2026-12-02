@@ -436,12 +436,83 @@ def test_tp018_switch_cancel_and_invalid(tmp_path: Path) -> None:
     assert last_id(tmp_path) == original
 
 
-# --- TP-019：切换前先落盘当前会话 ---
+# --- TP-002 / F-011：纯数字别名优先于序号，别名不存在时才按序号解析 ---
+def test_switch_numeric_alias_beats_ordinal(tmp_path: Path) -> None:
+    clock = FakeClock(wall=WALL)
+    once(tmp_path, ["/new 2", "/exit"], clock=clock)
+    numeric_id = last_id(tmp_path)
+    clock.advance(10)
+    once(tmp_path, ["/exit"], clock=clock, argv=("--new-session",))
+    middle_id = last_id(tmp_path)
+    clock.advance(10)
+    once(tmp_path, ["/exit"], clock=clock, argv=("--new-session",))
+    # 列表顺序（最近使用在前）：最新、middle、别名 2 → 序号 2 指向 middle
+    assert middle_id != numeric_id
+
+    result = once(tmp_path, ["/switch 2", "/exit"], clock=clock)
+    assert f"已切换到会话：2（{numeric_id}，" in result.stdout
+    assert last_id(tmp_path) == numeric_id  # 命中别名 2，而非序号 2
+
+
+# --- TP-019：切换前先落盘当前会话（真实 /switch 成功路径） ---
 def test_tp019_switch_persists_current_first(tmp_path: Path) -> None:
-    once(tmp_path, ["第一问", "/new 工作", "/exit"])
-    session_a = snapshot_by_alias(tmp_path, "会话1")["sessionId"]
-    assert snapshot(tmp_path, session_a)["messages"][0]["content"] == "第一问"
-    assert snapshot(tmp_path, session_a)["completedTurns"] == 1
+    from chat_harness import app as app_module
+    from chat_harness.record import RecordWriter
+
+    clock = FakeClock(wall=WALL)
+    store = SessionStore(tmp_path / "sessions", tmp_path / "records", clock)
+    work = store.new("工作").snapshot
+    assert work is not None
+    clock.advance(10)
+    life = store.new("生活").snapshot
+    assert life is not None
+    store.set_current(work.session_id)  # 当前会话是 A（工作）
+
+    # A 在内存里完成了一轮但尚未落盘（正常对话会立即落盘，这里直接构造该时序）
+    session = Session()
+    session.append_turn("第一问", "回复", "deepseek-flash")
+    session.begin_turn()
+    ledger = UsageLedger()
+    ledger.add(3, 4)
+    writer = RecordWriter.open(
+        tmp_path / "records", store_module.record_session_id(work.session_id), clock
+    )
+    deps = app_module.Deps(
+        config=drivers.make_config(),
+        session=session,
+        ledger=ledger,
+        record=writer,
+        clock=clock,
+        transport=make_transport(),
+        store=store,
+        snapshot=work,
+    )
+
+    saves = []
+    original_save = store.save
+
+    def spy(snapshot):  # noqa: ANN001 - 测试替身
+        saves.append(snapshot)
+        return original_save(snapshot)
+
+    store.save = spy  # type: ignore[method-assign]
+    try:
+        result = drivers.run_app(["/switch 生活", "/exit"], deps=deps)
+    finally:
+        store.save = original_save  # type: ignore[method-assign]
+
+    assert result.code == 0
+    assert "已切换到会话：生活（" in result.stdout
+    # ① 切换前先落盘 A：第一次 save 是 A，且带着尚未落盘的那一轮
+    assert saves[0].session_id == work.session_id
+    assert [message.content for message in saves[0].messages] == ["第一问", "回复"]
+    assert saves[0].completed_turns == 1
+    # ② A 的磁盘快照已含最新轮
+    persisted_work = snapshot(tmp_path, work.session_id)
+    assert [message["content"] for message in persisted_work["messages"]] == ["第一问", "回复"]
+    assert persisted_work["completedTurns"] == 1
+    # ③ .last-session 已指向 B（生活）
+    assert last_id(tmp_path) == life.session_id
 
 
 def test_tp019_switch_blocked_when_snapshot_write_fails(tmp_path: Path) -> None:

@@ -180,11 +180,17 @@ def _handle_new(arg: str, io: AppIO, deps: Deps) -> None:
     if deps.store is None:
         _writeln(io, render.SESSION_STORAGE_UNAVAILABLE_NOTICE)
         return
+    # 先校验别名再落盘：非法别名不写盘、不刷新当前会话时间戳、不改变最近使用排序
+    if arg:
+        ok, reason = store_module.validate_alias(arg)
+        if not ok:
+            _writeln(io, render.invalid_alias_notice(arg, reason))
+            return
     if not _persist(io, deps):
         _writeln(io, render.NEW_BLOCKED_NOTICE)
         return
     outcome = deps.store.new(arg or None)
-    if outcome.kind is OutcomeKind.INVALID_ALIAS:
+    if outcome.kind is OutcomeKind.INVALID_ALIAS:  # pragma: no cover - 前置校验已拦截
         _writeln(io, render.invalid_alias_notice(arg, outcome.reason))
         return
     snapshot = outcome.snapshot
