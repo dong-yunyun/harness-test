@@ -55,7 +55,7 @@
 | REQ-001 | 会话标识与别名解析：自动 ID + 可选别名，别名重名按"最近使用"唯一解析，`/list` 同时显示别名与 ID | 新建得到合法 ID；用别名可切换；构造两个同别名会话时 `/switch <别名>` 命中最近使用的一个，`/list` 能靠 ID 区分；非法别名被拒且给用法 | P0 |
 | REQ-002 | 单会话状态持久化：每成功轮、`/reset` 后、切换前、退出时写快照（消息/轮次/台账/别名/时间戳），临时文件 + `os.replace` 原子替换；写失败降级不中断；records 不动 | 2 轮退出后快照为合法 JSON（10 键白名单）；强杀后仍可解析；写失败一次性提示、对话继续、退出码 0；`/reset` 后快照 `messages=[]`、轮次统计不变、重启不恢复旧上下文、records 行数不变 | P0 |
 | REQ-003 | 启动恢复：读"上次会话"指针恢复；无指针/悬空/快照损坏→新建并提示；`--new-session` 跳过恢复 | 重启第 3 轮请求含前 2 轮、`turn=` 连续、累计用量一致；三种异常均新建并提示、原文件保留、退出码 0 | P0 |
-| REQ-004 | 多会话命令：`/new`、`/list`、`/switch`、`/delete`；带参或（无参）编号列表 + 序号二次输入；删除含当前、二次确认、删最后自动新建、连带删 records | 四命令有可判定输出；无参 `/switch` 打印编号列表并接受序号，越界/非数字提示且不切换；无参 `/delete` 打印编号列表→输入序号或 ID→回显目标会话与轮次→仅 `y` 确认删除、其余输入取消，越界/非数字/未知键/确认前被并发删除均给可判定提示且不误删；删当前自动切最近使用的其他会话；删最后得到空白新会话；删除后 `<id>.json` 与 `<id>.jsonl` 均不存在 | P0 |
+| REQ-004 | 多会话命令：`/new`、`/list`、`/switch`、`/delete`；带参或（无参）编号列表 + 序号二次输入；删除含当前、二次确认、删最后自动新建、连带删 records | 四命令有可判定输出；无参 `/switch` 打印编号列表并接受序号，越界/非数字提示且不切换；无参 `/delete` 打印编号列表→输入序号或 ID→回显目标会话与轮次→仅小写 `y`（区分大小写）确认删除，`Y`/`是`/`yes`/空回车及其它任何输入一律取消，越界/非数字/未知键/确认前被并发删除均给可判定提示且不误删；删当前自动切最近使用的其他会话；删最后得到空白新会话；删除后 `<id>.json` 与 `<id>.jsonl` 均不存在 | P0 |
 | REQ-005 | 契约变更与兼容：新增可读会话存储 + records 可被删除；其余口径不变（字段/命名/只写不读、8 个非零退出码、脱敏、单行错误提示）；同步 AGENTS.md 与 README | 快照无密钥字段；records 行字段集合与现状一致；命令错误不改变退出码、不产生请求；§5.3 同步清单逐项完成，且 `tests/unit/test_docs_consistency.py` 对 README/AGENTS 的四命令名、`sessions\` 目录、"records 一并删除"说明断言通过 | P0 |
 
 ## 3. 范围外（明确不做）
@@ -90,7 +90,7 @@
 5. `/switch 生活` 切换；或 `/switch` 无参→打印编号列表→再输入序号；切换前先落盘当前会话。
 6. `/reset` 清空当前会话上下文并立即落盘（重启不恢复旧历史）。
 7. `/delete 2` 带参删除：二次确认后删除该会话与其 records；删当前会自动切走，删最后会自动新建。
-8. `/delete` 无参：先打印编号列表（同 `/list` 格式）→ 提示输入序号或 ID → 回显目标会话与轮次数 → 要求输入 `y` 确认，**其它任何输入视为取消**。
+8. `/delete` 无参：先打印编号列表（同 `/list` 格式）→ 提示输入序号或 ID → 回显目标会话与轮次数 → 要求输入小写 `y`（区分大小写）确认，**`Y`、`是`、`yes`、空回车及其它任何输入一律视为取消**。
 9. `/exit` 打印摘要（会话别名/ID、轮数、累计 token、records 路径），退出码 0。
 
 ### 4.3 输入/输出示例
@@ -130,9 +130,9 @@
 - 无参 `/switch` 直接回车 → `已取消切换`（不落盘、不切换）。
 - 无参 `/delete` 输入越界序号（如 `9`）→ `序号无效：9（共 2 个）；可用 /list 查看`；不删除、不切换。
 - 无参 `/delete` 输入非数字且非已知 ID/别名 → `会话不存在：abc`；不删除。
-- 无参 `/delete` 在确认提示处输入 `y` 以外任何内容（含空回车、`n`、`yes`、其它字符）→ `已取消删除：<别名>（<id>）；未做任何改动`。
+- 无参 `/delete` 在确认提示处输入 `y` 以外任何内容（含 `Y`、`是`、`yes`、空回车、`n`、其它字符）→ `已取消删除：<别名>（<id>）；未做任何改动`。
 - 确认前目标会话已被并发删除（读快照失败）→ `会话不存在：<别名>（可能已被其它实例删除）；未执行删除`；刷新列表，不误删其它会话。
-- `/delete` 确认输入 `y`/`Y`/`是` → 执行删除；删除当前会话 → 自动切到最近使用的其他会话并打印；无其他 → 新建 `会话N` 并提示。
+- `/delete` 仅确认输入小写 `y`（区分大小写）→ 执行删除（`Y`/`是`/`yes` 均按上一条视为取消）；删除当前会话 → 自动切到最近使用的其他会话并打印；无其他 → 新建 `会话N` 并提示。
 - 删除时 records 删除失败（占用/只读）→ `会话已删除，但记录文件删除失败：<路径>；可稍后手工删除`（部分成功，退出码不变）。
 - 快照损坏（截断/非法 JSON）→ 另存 `<id>.json.corrupt-<stamp>` 保留现场，新建会话并打印备份路径；切换指向损坏会话 → `会话快照不可读：<id>（原因）；未切换`。
 - 指针悬空（`.last-session` 指向已删会话）或指针文件损坏 → 启动新建并提示，退出码 0。
@@ -152,7 +152,7 @@
 | FP-004 | `/new` 新建并切换 | REQ-004 | TP-013 带别名新建成功、当前标记移动、0 轮；TP-014 无参 `/new` 自动别名 `会话N`；TP-015 非法别名拒绝且状态不变 |
 | FP-005 | `/list` 列出 | REQ-004 | TP-016 编号/当前标记/最近使用排序/别名与 ID/轮次/时间/0 轮显示均正确 |
 | FP-006 | `/switch`（带参与无参编号列表） | REQ-004 | TP-017 带参切换恢复消息、轮次、台账，A→B→A 不串；TP-018 无参打印编号列表→输序号切换成功，回车取消，非数字/越界提示且不切换；TP-019 切换先落盘（切走后原会话快照含最新轮）且落盘失败时拒绝切换；TP-020 切换清空未发送输入缓冲，超长暂存不跨会话重提 |
-| FP-007 | `/delete`（带参与无参编号列表、二次确认、删当前、删最后、连带 records） | REQ-004 | TP-021 `y`/`Y`/`是` 删除、`n`/回车取消；TP-022 删当前自动切到最近使用的其他会话；TP-023 删最后一个自动新建空白会话；TP-024 删除后 `<id>.json` 与 `<id>.jsonl` 均不存在，records 删除失败时给部分成功提示；TP-025 删非当前不影响其他会话与记录；TP-032 无参 `/delete`：编号列表→序号或 ID→回显目标与轮次→仅 `y` 删除，越界/非数字/未知键/确认前并发删除均提示且不误删 |
+| FP-007 | `/delete`（带参与无参编号列表、二次确认、删当前、删最后、连带 records） | REQ-004 | TP-021 仅小写 `y`（区分大小写）删除，`Y`/`是`/`yes`/`n`/空回车及其它输入均取消；TP-022 删当前自动切到最近使用的其他会话；TP-023 删最后一个自动新建空白会话；TP-024 删除后 `<id>.json` 与 `<id>.jsonl` 均不存在，records 删除失败时给部分成功提示；TP-025 删非当前不影响其他会话与记录；TP-032 无参 `/delete`：编号列表→序号或 ID→回显目标与轮次→仅 `y` 删除，越界/非数字/未知键/确认前并发删除均提示且不误删 |
 | FP-008 | `/reset` 立即落盘 | REQ-002 | TP-026 `/reset` 后快照 `messages=[]`、轮次统计不变、重启不恢复旧上下文、records 行数不变 |
 | FP-009 | 损坏快照与指针悬空恢复 | REQ-003 | TP-027 损坏文件另存 `.corrupt-<stamp>`、原内容仍在、新建并提示路径、退出码 0；TP-028 指针悬空启动新建并提示 |
 | FP-010 | 多实例提示、命令错误呈现与帮助同步 | REQ-005 | TP-029 两实例同目录/同会话：第二实例提示含会话 ID、不阻断、均退出码 0、无半文件；TP-030 命令错误单行提示、不退出、不产生请求、不新增错误类目；TP-031 `/help`、`--help`、README 同源含 4 命令与 `--new-session`，`/help extra` 提示不接受参数 |
@@ -174,7 +174,7 @@
   - `StoreOutcome(kind, snapshot=None, reason=None, next_step=None)`；`kind ∈ {ok, not_found, invalid_alias, invalid_ordinal, corrupt, write_failed, partial_delete}`——唯一失败分类，不新增退出码。
   - `SessionStore(sessions_dir, records_dir, clock)`：`new(alias=None)`、`list_sessions()`（`last_used_at` 降序）、`resolve(key)`（ID→别名→序号）、`load(id)`、`save(snapshot)`（`<id>.json.<pid>.tmp` + `fsync` + `os.replace`）、`delete(id)`（`unlink` 快照与 `<id>.jsonl`，不读取内容）、`current()`、`set_current(id)`、`quarantine(id)`（另存 `.corrupt-<stamp>`）。
   - `validate_alias(raw)`（纯函数）、`snapshot_of(session, ledger, ...)`、`apply(snapshot, session, ledger)`。
-  - 布局：`<records 同级>/sessions/<id>.json` 与 `.last-session`（单行 ID）；ID 带 `session-` 前缀；写 records 时把前缀去掉传给 `RecordWriter`，保证 `<id>.jsonl` 文件名与 `session` 字段与现状逐字节一致。
+  - 布局：`<records 同级>/sessions/<id>.json` 与 `.last-session`（单行 ID）。会话 ID 形如 `session-<YYYYMMDD-HHMMSS>-<hex4>`（含字面量 `session-` 前缀）；写 records 时先剥离该字面量 `session-` 前缀，把余下的 `<YYYYMMDD-HHMMSS>-<hex4>` 作为 `RecordWriter` 的 `session_id`：记录文件名 = `session-` + `session_id` + `.jsonl`（即 `<id>.jsonl`），记录行 `session` 字段 = `session_id`（即 `<id>` 去掉字面量 `session-` 前缀），两者与现状逐字节一致。
   - 快照 10 键白名单：`version/sessionId/alias/createdAt/updatedAt/lastUsedAt/turnNo/completedTurns/messages/usage`；`messages[]` 仅 `role/content`；`usage` 仅 `in/out/unavailableTurns`；UTF-8 无 BOM、`newline="\n"`、`indent=2`；不含密钥与模型/地址（C-11）。
 - 改动 `commands.py`：`CommandSpec` 增 `accepts_arg`/`usage`，`Command` 增 `arg`；`parse` 改为首个空白切分（兼容全角空格），四命令入 `COMMANDS`，`/help` 无参行为不变，`help_text()` 仍由表生成。
 - 改动 `app.py`：`Deps` 增 `store`；新增 4 个薄分发函数；`_select_session()` 由 `/switch` 与 `/delete` 无参**共用**（打印编号列表→读一行序号或 ID→返回选中会话或取消），删除路径在其后再读一行 `y` 确认；`handle_turn` 成功后 `save`；`/reset` 清空后立即 `save`；`_finish` 先 `save` 再摘要；切换清空 `buffer` 与流式降级标记；命令失败只打印单行提示并 `continue`。
