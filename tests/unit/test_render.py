@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from chat_harness import render
+from chat_harness.session_store import SessionSnapshot
 from chat_harness.config import Source
 from chat_harness.errors import classify, Phase
 from chat_harness.record import RecordState, RecordSummary
@@ -203,3 +204,90 @@ def test_retry_notice(delay: float) -> None:
     text = render.retry_notice(1 if delay == 1.0 else 2, delay)
     assert "次重试" in text
     assert "等待" in text
+
+
+# --- 会话呈现（REQ-20261202-001）：启动行/列表/切换/删除/损坏/降级 ---
+def _snapshot(session_id: str = "session-20261202-120000-ab12", alias: str = "工作", turns: int = 2) -> SessionSnapshot:
+    return SessionSnapshot(
+        session_id=session_id,
+        alias=alias,
+        created_at="2026-12-02T12:00:00Z",
+        updated_at="2026-12-02T12:05:00Z",
+        last_used_at="2026-12-02T12:05:00Z",
+        completed_turns=turns,
+    )
+
+
+def test_session_lines() -> None:
+    snapshot = _snapshot()
+    assert render.session_line(snapshot, render.SESSION_KIND_RESTORED) == (
+        "已恢复上次会话：工作（session-20261202-120000-ab12，2 轮）"
+    )
+    assert render.session_line(snapshot, render.SESSION_KIND_SKIPPED) == (
+        "已跳过恢复，新建会话：工作（session-20261202-120000-ab12，2 轮）"
+    )
+    assert render.session_line(snapshot) == (
+        "已新建会话：工作（session-20261202-120000-ab12，2 轮）"
+    )
+
+
+def test_sessions_table_marks_current() -> None:
+    current = _snapshot()
+    other = _snapshot("session-20261202-115900-77aa", "生活", 0)
+    text = render.sessions_table([current, other], current.session_id)
+    assert "会话列表（共 2 个，* 为当前）：" in text
+    assert "* 工作" in text
+    assert "  生活" in text
+    assert "session-20261202-115900-77aa" in text
+    assert "2026-12-02T12:05:00Z" in text
+
+
+def test_switch_notice_and_prompts() -> None:
+    snapshot = _snapshot()
+    assert render.switch_notice(snapshot) == (
+        "已切换到会话：工作（session-20261202-120000-ab12，2 轮）；上下文与台账已恢复。"
+    )
+    assert render.select_prompt("switch") == render.SWITCH_PROMPT
+    assert render.select_prompt("delete") == render.DELETE_SELECT_PROMPT
+    assert render.select_cancelled("switch") == render.CANCEL_SWITCH_NOTICE
+    assert render.select_cancelled("delete") == render.CANCEL_DELETE_NOTICE
+    assert render.invalid_ordinal_notice("9", 2) == "序号无效：9（共 2 个）；可用 /list 查看"
+    assert render.session_not_found_notice("abc") == "会话不存在：abc"
+
+
+def test_delete_texts() -> None:
+    snapshot = _snapshot()
+    prompt = render.delete_confirm_prompt(snapshot)
+    assert "将删除会话：工作（session-20261202-120000-ab12，2 轮）" in prompt
+    assert "及其记录文件 session-20261202-120000-ab12.jsonl" in prompt
+    assert "确认删除？(y/N)" in prompt
+    assert render.delete_cancelled_notice(snapshot) == (
+        "已取消删除：工作（session-20261202-120000-ab12）；未做任何改动"
+    )
+    assert render.delete_result(snapshot) == "已删除会话：工作（session-20261202-120000-ab12）"
+    assert "可稍后手工删除" in render.delete_partial_notice("C:/x/session.jsonl")
+    assert "未做任何改动" in render.delete_failed_notice(snapshot, "占用")
+    assert "未执行删除" in render.session_vanished_notice(snapshot)
+
+
+def test_corrupt_and_degrade_texts() -> None:
+    assert "会话快照不可读：session-x（截断）" in render.switch_corrupt_notice("session-x", "截断")
+    assert "原因未知" in render.switch_corrupt_notice("session-x", None)
+    assert "已另存备份" in render.snapshot_corrupt_notice("session-x", "坏", Path("C:/b"))
+    assert "已新建会话" in render.snapshot_corrupt_notice("session-x", "坏", None)
+    assert "上次会话不可用" in render.stale_pointer_notice("session-x")
+    assert render.snapshot_degrade_notice() == render.SNAPSHOT_DEGRADE_NOTICE
+    assert render.pointer_failure_notice() == render.POINTER_FAILURE_NOTICE
+    assert render.SWITCH_BLOCKED_NOTICE == "当前会话无法持久化，已取消切换"
+    assert render.NEW_BLOCKED_NOTICE == "当前会话无法持久化，已取消新建"
+    assert "不接受参数" in render.command_arg_notice("/help", "/help")
+    assert "别名不合法：x" in render.invalid_alias_notice("x", "为空")
+
+
+def test_summary_with_session_and_persistence_flag() -> None:
+    summary = RecordSummary(2, Path("C:/x/session.jsonl"), RecordState.WRITABLE)
+    text = render.summary(2, (6, 8), False, summary, snapshot=_snapshot(), persisted=True)
+    assert "会话：工作（session-20261202-120000-ab12）" in text
+    assert "未持久化" not in text
+    degraded = render.summary(2, (6, 8), False, summary, snapshot=_snapshot(), persisted=False)
+    assert "（会话未持久化）" in degraded

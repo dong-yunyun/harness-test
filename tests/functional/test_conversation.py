@@ -76,8 +76,8 @@ def test_dtc008_too_long_input_flow(make_stub, tmp_path: Path) -> None:
     assert stub.request_count == 1
 
 
-# --- DTC-010/019（TP-010/TP-019）：未定义命令不发送、记录不丢 ---
-@pytest.mark.parametrize("command", ["/delete", "/usage", "/clear", "/model"])
+# --- DTC-010/019（TP-010/TP-019）：未定义命令不发送、记录不丢（/delete 已是合法命令） ---
+@pytest.mark.parametrize("command", ["/usage", "/clear", "/model", "/rename"])
 def test_dtc010_019_undefined_commands(make_stub, tmp_path: Path, command: str) -> None:
     stub = make_stub(stub_server.StubPlan(turns=[stub_server.sse_turn(["回复"])], repeat_last=True))
     run = run_session(stub, tmp_path, ["先问一句", command, command, "/exit"])

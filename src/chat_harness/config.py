@@ -30,6 +30,10 @@ DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
 DEFAULT_CONFIG_PATH = Path.home() / ".harness" / "config.json"
 #: 记录目录（固定，无参数、无开关）
 DEFAULT_RECORD_DIR = Path.home() / ".harness" / "records"
+#: 会话快照目录名（与 records 同级，`%USERPROFILE%\.harness\sessions\`）
+SESSIONS_DIRNAME = "sessions"
+#: "上次会话"指针文件名（位于会话快照目录内，单行会话 ID）
+LAST_SESSION_FILENAME = ".last-session"
 
 _FILE_KEYS = ("api_key", "model", "base_url")
 

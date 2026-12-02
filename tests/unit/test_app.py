@@ -13,6 +13,7 @@ import pytest
 
 from chat_harness import app as app_module
 from chat_harness import cli
+from chat_harness import session_store as store_module
 from chat_harness.clock import FakeClock
 from chat_harness.record import RecordWriter
 from chat_harness.session import Session, UsageLedger
@@ -33,6 +34,8 @@ def _deps(
     clock = clock or FakeClock()
     target = record_dir if record_dir is not None else tmp_path / "records"
     writer = RecordWriter.open(target, SESSION_ID, clock, replace_hook=replace_hook)  # type: ignore[arg-type]
+    store = store_module.SessionStore(tmp_path / "sessions", target, clock)
+    outcome = store.new()
     return app_module.Deps(
         config=drivers.make_config(),
         session=Session(),
@@ -40,6 +43,8 @@ def _deps(
         record=writer,
         clock=clock,
         transport=transport,
+        store=store,
+        snapshot=outcome.snapshot,
     )
 
 
@@ -178,7 +183,7 @@ def test_commands_and_guards_do_not_hit_network(tmp_path: Path) -> None:
             "/reset",
             "",
             "   ",
-            "/delete",
+            "/usage",
             long_text,
             "",
             "正常消息",
@@ -305,3 +310,206 @@ def test_cli_runs_full_session_and_writes_record(tmp_path: Path) -> None:
     files = list((tmp_path / "records").glob("session-*.jsonl"))
     assert len(files) == 1
     assert len(drivers.read_record(files[0])) == 2
+
+
+# --- REQ-20261202-001：会话命令分发（/new、/list、/switch、/delete） ---
+def test_app_new_list_switch_delete(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    run = drivers.run_app(
+        ["/new 工作", "/list", "/switch 工作", "/delete 工作", "n", "/exit"], deps=deps
+    )
+    assert run.code == 0
+    assert "已新建会话：工作（" in run.stdout
+    assert "会话列表（共 2 个，* 为当前）：" in run.stdout
+    assert "已切换到会话：工作（" in run.stdout
+    assert "将删除会话：工作（" in run.stdout
+    assert "已取消删除：工作（" in run.stdout
+
+
+def test_app_new_invalid_alias_and_missing_target(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    run = drivers.run_app(
+        ["/new 有 空格", "/new " + "x" * 21, "/switch 不存在", "/delete 不存在", "/exit"],
+        deps=deps,
+    )
+    assert run.code == 0
+    assert run.stdout.count("别名不合法") == 2
+    assert run.stdout.count("会话不存在：不存在") == 2
+
+
+def test_app_help_with_extra_argument_is_rejected(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    run = drivers.run_app(["/help extra", "/reset now", "/exit now", "/exit"], deps=deps)
+    assert run.code == 0
+    assert "命令 /help 不接受参数（用法：/help）" in run.stdout
+    assert "命令 /reset 不接受参数（用法：/reset）" in run.stdout
+    assert "命令 /exit 不接受参数（用法：/exit）" in run.stdout
+    assert "可用命令与启动参数" not in run.stdout  # /help 未被执行
+    assert "上下文已清空" not in run.stdout
+
+
+def test_app_switch_corrupt_target(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None
+    broken = deps.store.new("坏快照").snapshot
+    assert broken is not None
+    deps.store.snapshot_path(broken.session_id).write_text("{坏", encoding="utf-8")
+
+    run = drivers.run_app([f"/switch {broken.session_id}", "/exit"], deps=deps)
+    assert run.code == 0
+    assert f"会话快照不可读：{broken.session_id}" in run.stdout
+    assert "未切换" in run.stdout
+
+
+def test_app_switch_blocked_when_persist_fails(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None
+    target = deps.store.new("工作").snapshot
+    assert target is not None
+    original = deps.store.save
+
+    def broken_save(snapshot):  # noqa: ANN001 - 测试替身
+        return store_module.StoreOutcome(store_module.OutcomeKind.WRITE_FAILED, snapshot)
+
+    deps.store.save = broken_save  # type: ignore[method-assign]
+    try:
+        run = drivers.run_app(["/switch 工作", "/exit"], deps=deps)
+    finally:
+        deps.store.save = original  # type: ignore[method-assign]
+    assert run.code == 0
+    assert "当前会话无法持久化，已取消切换" in run.stdout
+    assert "已切换到会话" not in run.stdout
+    assert "会话快照写入失败" in run.stdout  # 一次性降级提示
+    assert "（会话未持久化）" in run.stdout
+
+
+def test_app_delete_partial_and_vanished(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None
+    target = deps.store.new("工作").snapshot
+    assert target is not None
+    original = deps.store.delete
+    deps.store.delete = lambda session_id: store_module.StoreOutcome(  # type: ignore[method-assign]
+        store_module.OutcomeKind.PARTIAL_DELETE, None, str(tmp_path / "records" / "x.jsonl")
+    )
+    try:
+        run = drivers.run_app(["/delete 工作", "y", "/exit"], deps=deps)
+    finally:
+        deps.store.delete = original  # type: ignore[method-assign]
+    assert "已删除会话：工作（" in run.stdout
+    assert "会话已删除，但记录文件删除失败：" in run.stdout
+    assert "可稍后手工删除" in run.stdout
+
+
+def test_app_delete_vanished_before_confirm(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None
+    target = deps.store.new("工作").snapshot
+    assert target is not None
+    original = deps.store.delete
+    deps.store.delete = lambda session_id: store_module.StoreOutcome(  # type: ignore[method-assign]
+        store_module.OutcomeKind.NOT_FOUND, None, "快照不存在"
+    )
+    try:
+        run = drivers.run_app(["/delete 工作", "y", "/exit"], deps=deps)
+    finally:
+        deps.store.delete = original  # type: ignore[method-assign]
+    assert "（可能已被其它实例删除）；未执行删除" in run.stdout
+
+
+def test_app_store_missing_notices(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    deps.store = None
+    run = drivers.run_app(["/new 工作", "/list", "/switch", "/delete", "/exit"], deps=deps)
+    assert run.code == 0
+    assert run.stdout.count("会话存储不可用") == 4
+
+
+def test_app_pointer_failure_notice(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None
+    deps.store.set_current = lambda session_id: store_module.StoreOutcome(  # type: ignore[method-assign]
+        store_module.OutcomeKind.WRITE_FAILED, None, "指针写入失败"
+    )
+    deps.store.new("工作")
+    run = drivers.run_app(["/new 生活", "/exit"], deps=deps)
+    assert run.code == 0
+    assert "会话指针更新失败" in run.stdout
+
+
+def test_app_delete_last_creates_blank_session(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, drivers.FakeTransport([]))
+    assert deps.store is not None
+    run = drivers.run_app(["/delete 会话1", "y", "/exit"], deps=deps)
+    assert run.code == 0
+    assert "已删除会话：会话1（" in run.stdout
+    assert "已新建会话：会话1（" in run.stdout
+    assert deps.session.messages == []
+
+
+def test_cli_startup_restore_and_new_session_flag(tmp_path: Path) -> None:
+    clock = FakeClock()
+    first = drivers.run_cli(
+        ["你好", "/exit"],
+        transport=drivers.FakeTransport([_ok_turn()]),
+        record_dir=tmp_path / "records",
+        clock=clock,
+        config_path=tmp_path / "absent.json",
+    )
+    assert first.code == 0
+    assert "已新建会话：会话1（" in first.stdout
+
+    restored = drivers.run_cli(
+        ["/exit"],
+        transport=drivers.FakeTransport([]),
+        record_dir=tmp_path / "records",
+        clock=clock,
+        config_path=tmp_path / "absent.json",
+    )
+    assert restored.code == 0
+    assert "已恢复上次会话：会话1（" in restored.stdout
+    assert "1 轮" in restored.stdout
+
+    fresh = drivers.run_cli(
+        ["/exit"],
+        transport=drivers.FakeTransport([]),
+        record_dir=tmp_path / "records",
+        clock=clock,
+        config_path=tmp_path / "absent.json",
+        argv=["--new-session"],
+    )
+    assert fresh.code == 0
+    assert "已跳过恢复，新建会话：会话2（" in fresh.stdout
+
+
+def test_cli_startup_stale_and_corrupt_pointer(tmp_path: Path) -> None:
+    clock = FakeClock()
+    drivers.run_cli(
+        ["/exit"],
+        transport=drivers.FakeTransport([]),
+        record_dir=tmp_path / "records",
+        clock=clock,
+        config_path=tmp_path / "absent.json",
+    )
+    sessions = tmp_path / "sessions"
+    (sessions / ".last-session").write_text("session-20260101-000000-dead\n", encoding="utf-8")
+    stale = drivers.run_cli(
+        ["/exit"],
+        transport=drivers.FakeTransport([]),
+        record_dir=tmp_path / "records",
+        clock=clock,
+        config_path=tmp_path / "absent.json",
+    )
+    assert stale.code == 0
+    assert "上次会话不可用：session-20260101-000000-dead" in stale.stdout
+
+    (sessions / ".last-session").write_text("不是会话 ID\n", encoding="utf-8")
+    corrupt = drivers.run_cli(
+        ["/exit"],
+        transport=drivers.FakeTransport([]),
+        record_dir=tmp_path / "records",
+        clock=clock,
+        config_path=tmp_path / "absent.json",
+    )
+    assert corrupt.code == 0
+    assert "已新建会话" in corrupt.stdout

@@ -26,14 +26,23 @@ class UsageDelta:
 
 
 class Session:
-    """内存会话：消息列表 + 轮次计数 + 上下文估算。"""
+    """内存会话：消息列表 + 轮次计数 + 上下文估算。
 
-    def __init__(self) -> None:
-        self.messages: list[Message] = []
+    构造关键字参数仅供恢复（切换/启动恢复）使用；方法签名与方法内的判定口径不变。
+    """
+
+    def __init__(
+        self,
+        *,
+        messages: list[Message] | tuple[Message, ...] = (),
+        turn_no: int = 0,
+        completed_turns: int = 0,
+    ) -> None:
+        self.messages: list[Message] = list(messages)
         #: 已开始的轮次（进入请求即 +1；重试不重复计）
-        self.turn_no = 0
+        self.turn_no = int(turn_no)
         #: 已完成的轮次（整轮成功后 +1，退出摘要使用）
-        self.completed_turns = 0
+        self.completed_turns = int(completed_turns)
 
     def begin_turn(self) -> int:
         """进入一轮请求：轮号 +1（设计 ST-13；重试不重复计）。"""

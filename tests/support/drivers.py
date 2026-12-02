@@ -104,11 +104,22 @@ def run_cli(
     stdin: Any | None = None,
     replace_hook: Any = None,
     fault: Any = None,
+    sessions_dir: Path | None = None,
 ) -> CliRun:
-    """以脚本化输入 + 注入传输 + 临时记录目录跑 `cli.main`。"""
+    """以脚本化输入 + 注入传输 + 临时记录目录跑 `cli.main`。
+
+    `sessions_dir` 缺省由 `record_dir` 派生（`<records 同级>/sessions`），
+    保证测试永不写入真实用户目录 `%USERPROFILE%\\.harness`。
+    """
     scripted = stdin if stdin is not None else ScriptedInput(lines)
     out = TTYStringIO()
     err = io.StringIO()
+    base_record_dir = Path(record_dir)
+    dir_for_sessions = (
+        Path(sessions_dir)
+        if sessions_dir is not None
+        else base_record_dir.parent / "sessions"
+    )
     code = cli_module.main(
         list(argv),
         stdin=scripted,
@@ -117,8 +128,9 @@ def run_cli(
         env=env if env is not None else {"DEEPSEEK_API_KEY": "sk-fake-key"},
         transport=transport,
         clock=clock if clock is not None else Clock(),
-        record_dir=record_dir,
+        record_dir=base_record_dir,
         config_path=config_path,
+        sessions_dir=dir_for_sessions,
         replace_hook=replace_hook,
         fault=fault,
     )

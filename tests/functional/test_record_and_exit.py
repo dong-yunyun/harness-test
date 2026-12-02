@@ -84,21 +84,27 @@ def test_dtc031_record_content(stub, tmp_path: Path) -> None:
     assert json.loads(files[0].read_text(encoding="utf-8").splitlines()[0])["role"] == "user"
 
 
-# --- DTC-015（TP-015）：重启不把记录当上下文 ---
-def test_dtc015_restart_does_not_load_record(stub, tmp_path: Path) -> None:
+# --- DTC-015（TP-015）：重启由快照恢复会话；记录文件不被当作上下文读取 ---
+def test_dtc015_restart_restores_from_snapshot_not_record(stub, tmp_path: Path) -> None:
     first = run_session(stub, tmp_path, ["我的名字是 A", "/exit"])
     assert first.code == 0
-    files = list((tmp_path / "records").glob("session-*.jsonl"))
-    assert len(files) == 1
+    record_files = list((tmp_path / "records").glob("session-*.jsonl"))
+    assert len(record_files) == 1
+    record_files[0].unlink()  # 删掉记录文件：若能恢复，说明来源是快照而不是记录
 
     second = run_session(stub, tmp_path, ["我叫什么", "/exit"])
     assert second.code == 0
+    assert "已恢复上次会话" in second.stdout
     body = stub.last_body()
-    assert len(body["messages"]) == 1
-    assert body["messages"][0]["content"] == "我叫什么"
-    assert all("A" not in m["content"] for m in body["messages"] if m["role"] == "user")
-    # 两次会话各写各的文件
-    assert len(list((tmp_path / "records").glob("session-*.jsonl"))) == 2
+    assert [message["content"] for message in body["messages"]] == [
+        "我的名字是 A",
+        "回复内容",
+        "我叫什么",
+    ]
+    # 记录只写不读：重启后该会话记录文件由本次运行的轮次重新生成
+    files = list((tmp_path / "records").glob("session-*.jsonl"))
+    assert len(files) == 1
+    assert len(drivers.read_record(files[0])) == 2
 
 
 # --- DTC-032（TP-032）：记录目录不可写 → 只读降级、退出码 0 ---
@@ -178,7 +184,7 @@ def test_dtc041b_replace_failure_at_zero_turns(stub, tmp_path: Path) -> None:
     assert "记录文件：" not in run.stdout
 
 
-# --- DTC-042（TP-042）：就绪态退出后文件完整、重启不补写 ---
+# --- DTC-042（TP-042）：就绪态退出后文件完整、新会话不补写旧文件 ---
 def test_dtc042_complete_record_after_exit(stub, tmp_path: Path) -> None:
     run = run_session(stub, tmp_path, ["第一问", "第二问", "/exit"])
     assert run.code == 0
@@ -188,8 +194,8 @@ def test_dtc042_complete_record_after_exit(stub, tmp_path: Path) -> None:
     assert len(records) == 4
     assert [r["role"] for r in records] == ["user", "assistant", "user", "assistant"]
 
-    # 重启：新会话写新文件，旧文件不被补写
-    run2 = run_session(stub, tmp_path, ["第三问", "/exit"])
+    # 新会话写新文件，旧文件不被补写（默认恢复上次会话，这里用 --new-session 显式新建）
+    run2 = run_session(stub, tmp_path, ["第三问", "/exit"], argv=["--new-session"])
     assert run2.code == 0
     assert len(drivers.read_record(files[0])) == 4
     files2 = [p for p in (tmp_path / "records").glob("session-*.jsonl") if p != files[0]]
@@ -197,11 +203,11 @@ def test_dtc042_complete_record_after_exit(stub, tmp_path: Path) -> None:
     assert len(drivers.read_record(files2[0])) == 2
 
 
-# --- DTC-034（TP-034）：第二实例提示、两会话各自独立文件 ---
+# --- DTC-034（TP-034）：第二实例提示（含会话 ID）、两会话各自独立文件 ---
 def test_dtc034_second_instance_hint(stub, tmp_path: Path) -> None:
     records = tmp_path / "records"
     records.mkdir(parents=True)
-    other = lockfile.acquire(records, "20261130-140000-aaaa")
+    other = lockfile.acquire(records, "session-20261130-140000-aaaa")
     try:
         run = drivers.run_cli(
             ["第一问", "/exit"],
@@ -212,17 +218,19 @@ def test_dtc034_second_instance_hint(stub, tmp_path: Path) -> None:
         )
         assert run.code == 0
         assert "另一个会话" in run.stdout
+        assert "session-20261130-140000-aaaa" in run.stdout  # 提示含占用者会话 ID
         assert "回复内容" in run.stdout
     finally:
         other.release()
 
-    # 两个会话的文件互不交错
+    # 第二个会话显式新建（--new-session）：两个会话的文件互不交错
     second = drivers.run_cli(
         ["第二问", "/exit"],
         transport=fast_transport(),
         record_dir=records,
         env=env_for(stub),
         config_path=tmp_path / "absent.json",
+        argv=["--new-session"],
     )
     assert second.code == 0
     files = sorted(records.glob("session-*.jsonl"))

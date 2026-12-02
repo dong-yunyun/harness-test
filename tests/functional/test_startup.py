@@ -182,7 +182,7 @@ def test_dtc009_non_interactive_stdin(tmp_path: Path) -> None:
     assert not (tmp_path / "records").exists()
 
 
-# --- DTC-017（TP-017）：/help 内容与"无记录/删除命令" ---
+# --- DTC-017（TP-017）：/help 内容与"无记录开关"（REQ-20261202-001 后含四会话命令） ---
 def test_dtc017_help_command(stub, tmp_path: Path) -> None:
     run = drivers.run_cli(
         ["/help", "/exit"],
@@ -192,10 +192,12 @@ def test_dtc017_help_command(stub, tmp_path: Path) -> None:
         config_path=tmp_path / "absent.json",
     )
     assert run.code == 0
-    for token in ("/help", "/reset", "/exit", "--model", "--base-url", "--help"):
+    for token in ("/help", "/reset", "/exit", "--model", "--base-url", "--help", "--new-session"):
+        assert token in run.stdout
+    for token in ("/new", "/list", "/switch", "/delete"):
         assert token in run.stdout
     assert "/usage" not in run.stdout
-    assert "/delete" not in run.stdout
+    assert "/clear" not in run.stdout
     assert "记录开关" not in run.stdout
     assert stub.request_count == 0
 
