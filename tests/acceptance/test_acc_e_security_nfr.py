@@ -300,7 +300,8 @@ def test_tc065_offline_test_infrastructure_ready() -> None:
     pyproject = tomllib.loads((acc.PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert pyproject["project"]["dependencies"] == []  # 运行期零第三方依赖
     ini = pyproject["tool"]["pytest"]["ini_options"]
-    assert ini["pythonpath"] == ["src"]
+    assert ini["pythonpath"][0] == "src"
+    assert "." in ini["pythonpath"]  # 裸 pytest 加载 cov_bootstrap 需要仓库根可导入
     assert ini["testpaths"] == ["tests"]
     addopts = ini["addopts"]
     assert "-p no:cacheprovider" in addopts  # 不向受限目录写 .pytest_cache

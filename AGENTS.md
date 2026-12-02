@@ -77,7 +77,7 @@ session, clock}`；`llm_client → {transport, stream_parser, clock, errors}`。
 
 ```
 harness.cmd                       启动器：设 PYTHONPATH=%~dp0src，透传退出码
-pyproject.toml                    零运行时依赖、pytest pythonpath=src、coverage omit 入口文件
+pyproject.toml                    零运行时依赖、pytest pythonpath=src,.（含 cov_bootstrap 引导）、coverage omit 入口文件
 README.md                         中文使用说明（命令表/多会话/持久化/错误/记录）
 AGENTS.md                         本文件
 .gitignore                        忽略 .requirements/、docs/*（保留 docs/REQ-*/、docs/USAGE.md）与缓存
