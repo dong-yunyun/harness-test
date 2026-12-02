@@ -13,10 +13,12 @@ dist/
 htmlcov/
 
 # 需求流程插件：事实源不入库（防止在代码目录里再次误生成、阻断含明文需求原文的文件外泄）；
-# 需求文档按 docs/REQ-*/ 版本化入库（需求、澄清、设计、开发/测试报告、评审、GA）
+# 需求文档按 docs/REQ-*/ 版本化入库（需求、澄清、设计、开发/测试报告、评审、GA）；
+# 使用说明 docs/USAGE.md 是面向使用者的正式文档，同样入库
 .requirements/
 docs/*
 !docs/REQ-*/
+!docs/USAGE.md
 
 # 其它工具缓存
 .mypy_cache/

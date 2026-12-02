@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261202-001
 - 类型：normal
-- 阶段：simple_review（简易评审）
+- 阶段：development（代码开发）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261202-001/`
 - 版本化副本（本目录）：`docs/REQ-20261202-001/`，随代码提交，历史即版本
