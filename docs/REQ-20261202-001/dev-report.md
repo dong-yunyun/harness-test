@@ -74,17 +74,14 @@ FP-001～FP-011 主路径：
 
 ## 5. 代码指纹
 
-- 分支 HEAD：`2ca01ef12b99ed03ba0983f6d2ff24bf0ac8a0a4183a7487cc403cedc25e6e9c`
-- base..HEAD 提交：
-  - `de3a2e8` feat(REQ-20261202-001): 多会话与持久化切换（快照/恢复/切换/删除）
-  - `468dae9` test: 裸 pytest 在仓库根可加载 cov_bootstrap（pythonpath 增加仓库根）
-  - `2ca01ef` docs(REQ-20261202-001): agents-guide v2
-  - （`3850d78` 为流程生成的 agents-guide v1 文档提交）
-- 变更规模：`git diff --stat 2c42736..HEAD` = 29 个文件（4 新增、25 修改），+约 1400 行
-- 证据指纹：EV-005/EV-006 `fingerprint=5acbb5a062`（本次验证时的代码指纹；之后仅 agents-guide 文档提交）
+- 提交本报告时的代码分支：`de3a2e8`（实现）→ `468dae9`（测试基础设施修复）→ `2ca01ef`（agents-guide v2 文档）
+- base..HEAD 文件规模：`git diff --name-status 2c42736..HEAD` = 29 个文件（5 新增、24 修改；其中
+  `docs/REQ-20261202-001/agents-guide.md` 由流程生成）
+- 证据指纹：EV-005/EV-006 `fingerprint=5acbb5a062`（本次验证时的代码指纹；之后仅 agents-guide/dev-report 文档提交）
+- 报告落库会产生新的 docs 提交，最终 HEAD 以 `git log --oneline -1` 为准
 
 ## 6. 提交/版本
 
-- 代码提交：`de3a2e8`（实现）、`468dae9`（测试基础设施修复）；HEAD=`2ca01ef`
+- 代码提交：`de3a2e8`（实现）、`468dae9`（测试基础设施修复）
 - 工作区：`git status --porcelain` 为空（干净）
 - 版本：`0.1.0`（未改版本号；本需求为功能增量）
