@@ -13,6 +13,7 @@
 |---|---|
 | `requirement.md` | 原始需求与提出人信息 |
 | `design-simple.md` | 简易设计（澄清+设计合并，简易模式） |
+| `dev-report.md` | 开发完成报告（含验证证据） |
 | `agents-guide.md` | AI 编码参考（同步到代码库根 AGENTS.md） |
 | `reviews/simple_review-r1.md` | 评审记录 |
 | `reviews/simple_review-r2.md` | 评审记录 |
