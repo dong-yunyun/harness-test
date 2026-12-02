@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261202-001
 - 类型：normal
-- 阶段：simple_design（简易设计（澄清+设计合并））
+- 阶段：simple_review（简易评审）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261202-001/`
 - 版本化副本（本目录）：`docs/REQ-20261202-001/`，随代码提交，历史即版本
@@ -13,6 +13,7 @@
 |---|---|
 | `requirement.md` | 原始需求与提出人信息 |
 | `design-simple.md` | 简易设计（澄清+设计合并，简易模式） |
+| `reviews/simple_review-r1.md` | 评审记录 |
 
 ## 版本说明
 
