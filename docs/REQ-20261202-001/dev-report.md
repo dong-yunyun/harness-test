@@ -2,7 +2,7 @@
 
 需求：REQ-20261202-001「Harness 多会话与持久化切换」
 分支：`req/REQ-20261202-001`；base commit：`2c42736`（req_dev_start 记录）
-本阶段交付：代码 + 单测 + 功能测试 + AGENTS.md + 本报告
+本阶段交付：代码 + 单测 + 功能测试 + NFR 测试 + AGENTS.md + 本报告
 
 ## 1. 变更文件
 
@@ -25,26 +25,27 @@
 ### 修改（测试与工程）
 - `tests/support/drivers.py`：`run_cli(sessions_dir=)`（缺省由 `record_dir` 派生，测试不写真实 `%USERPROFILE%\.harness`）
 - 契约变更同步：`tests/unit/test_commands.py`（七命令 + `/help extra`）、`tests/unit/test_input_guard.py`（`/delete` 已合法）、`tests/unit/test_app.py`（Deps 注入 store + 会话命令单测）、`tests/unit/test_lockfile.py`（锁内容）、`tests/unit/test_render.py`（新增文案）、`tests/functional/test_conversation.py`、`tests/functional/test_startup.py`、`tests/functional/test_record_and_exit.py`（恢复/两实例/重启语义）、`tests/acceptance/test_acc_b_conversation.py`、`test_acc_c_commands_records.py`、`test_acc_e_security_nfr.py`（按设计 §5.3 契约变更清单）
-- `pyproject.toml`：`pythonpath = ["src", "."]` —— 本环境 `req_verify` 以裸 `pytest`（Scripts 下的 console script）运行，cwd 不在 `sys.path`，导致 `-p cov_bootstrap` 导入失败（基线 EV-001/002 与 EV-003/004 均因此 exit=1）；增加仓库根后裸 `pytest` 可加载该引导插件。仅测试基础设施，不影响运行期零依赖
+- `pyproject.toml`：`pythonpath = ["src", "."]` —— 本环境曾以裸 `pytest`（Scripts 下的 console script）运行，cwd 不在 `sys.path`，导致 `-p cov_bootstrap` 导入失败（基线 EV-001/002 与 EV-003/004 因此 exit=1）；增加仓库根后裸 `pytest` 也可加载该引导插件。仅测试基础设施，不影响运行期零依赖
 - 文档：`README.md`（七命令/`--new-session`/快照位置与别名规则/删除不可恢复/多开风险）、`AGENTS.md`（§1/§2/§3/§4/§5/§7）、`docs/USAGE.md`（命令/规则/快照/FAQ 同步）
 - `docs/REQ-20261202-001/README.md`（阶段更新，流程生成）
 
 ## 2. 构建与单测证据
 
+`req_config` 已更新命令配置（build/unit/functional/nfr），本次 `req_verify` 真实执行四项全部通过：
+
 | 证据ID | 命令 | 退出码 | 耗时 | 日志 |
 |---|---|---|---|---|
-| EV-005 | `pytest`（req_verify `unit`，实际执行全量 497 用例） | 0 | 75.9s | `.requirements/REQ-20261202-001/evidence/EV-005-unit.log` |
-| EV-006 | `pytest`（req_verify `functional`，实际执行全量 497 用例） | 0 | 74.2s | `.requirements/REQ-20261202-001/evidence/EV-006-functional.log` |
-| 手工-构建 | `python -m compileall -q src` | 0 | 0.06s | 无输出（`-q`）；`req_verify` 未配置 `build` 命令，故未落证据文件 |
-| 手工-单测覆盖率 | `python -m pytest -q tests/unit --cov=chat_harness --cov-fail-under=70` | 0 | 6.3s | 319 passed；`TOTAL 2070 语句 / 151 未覆盖 / 93%`（实际 **92.71%**，阈值 70%） |
-| 手工-全量 | `python -m pytest -q` | 0 | 74.7s | 497 passed, 1 skipped（`test_acc_e` 交付件扫描因控制目录不可达跳过） |
-| 手工-NFR 子集 | 含在"手工-全量"内（`tests/nfr` 2 个文件全部通过） | 0 | — | — |
+| EV-007 | `python -m compileall -q src` | 0 | 0.6s（571ms） | `.requirements/REQ-20261202-001/evidence/EV-007-build.log` |
+| EV-008 | `python -m pytest -q tests/unit --cov=chat_harness --cov-fail-under=70` | 0 | 7.1s（7130ms） | `.requirements/REQ-20261202-001/evidence/EV-008-unit.log` |
+| EV-009 | `python -m pytest -q tests/functional` | 0 | 30.3s（30282ms） | `.requirements/REQ-20261202-001/evidence/EV-009-functional.log` |
+| EV-010 | `python -m pytest -q tests/nfr` | 0 | 5.4s（5446ms） | `.requirements/REQ-20261202-001/evidence/EV-010-nfr.log` |
+| 手工-全量回归 | `pytest -q`（含 acceptance） | 0 | 75.4s | 497 passed, 1 skipped（`test_acc_e` 交付件扫描因控制目录不可达跳过） |
 
-> EV-001/EV-002 是 `req_dev_start` 的基线证据（exit=1），与本次代码无关：两者与 EV-003/EV-004 同为
-> 裸 `pytest` 无法导入 `cov_bootstrap` 的环境问题；EV-003/EV-004 已定位并修复（`pyproject.toml`
-> `pythonpath` 增加 `.`），EV-005/EV-006 为修复后重跑结果。
-> 注：本环境自动探测的 `unit`/`functional` 命令均为裸 `pytest`，因此两类证据都覆盖 `testpaths=tests`
-> 全量（unit + functional + acceptance + nfr）。
+- EV-008：**319 passed**，覆盖率 `TOTAL 2070 语句 / 151 未覆盖 / 93%`，实际 **92.71%**（阈值 70%；基线 93.82%，基本持平）
+- EV-009：**97 passed**（functional 目录）
+- EV-010：**10 passed**（NFR：延迟/用量/费用 + 三类密钥扫描）
+- 代码指纹：EV-007～EV-010 均为 `fingerprint=5acbb5a06289fff95667984c90cd291b79a3d56b9ea0101e878e3fc45bc247ee`（与 EV-005/006 一致，代码未再变化）
+- 历史说明：EV-001/002（基线）、EV-003/004 的 exit=1 均为裸 `pytest` 无法导入 `cov_bootstrap` 的环境问题，与本次代码无关；EV-005/006 为修复后全量重跑（均 exit=0）；EV-007～010 为命令配置细化后的四类正式证据
 
 ## 3. 功能自测
 
@@ -61,23 +62,23 @@ FP-001～FP-011 主路径：
 - FP-010/TP-029～031：两实例同目录同会话提示含会话 ID 且不阻断、无半文件；命令级错误单行提示/不退出/不产生请求/无错误类目；`/help`、`--help`、README 同源含四命令与 `--new-session`，`/help extra` 提示不接受参数
 - FP-011/TP-033：`tests/unit/test_docs_consistency.py` 断言 README/AGENTS 四命令、`.harness\sessions`、records 一并删除、`--new-session`
 - 设计 §4.4/§6 边界：恢复历史 ≥32000 字符启动提示建议 `/reset`；会话数 >100 仅提示不拒绝；NFR：100 会话 `/list`+解析中位数 <100ms、500 轮快照 <2MB
-- 全量回归：`pytest` 497 passed / 1 skipped（见 EV-005/EV-006）；覆盖率 92.71%（EV 手工命令）
+- 回归：EV-008/009/010 + 手工全量 497 passed / 1 skipped（unit 319 + functional 97 + nfr 10 + acceptance 71）
 
 ## 4. 已知问题
 
-1. **`build` 证据缺失（流程/环境，非产品缺陷）**：本需求自动探测的命令只有 `unit`/`functional`（均为裸 `pytest`），`req_verify(names=["build"])` 报"未配置 build 命令，请由主控调用 req_config"。开发侧已用 `python -m compileall -q src` 验证通过（exit=0），但该结果无法写入插件证据表。需主控 `req_config` 增加 build（例：`python -m compileall -q src`）后重新 `req_verify`。
-2. **`unit`/`functional` 命令口径**：自动探测均为裸 `pytest`，实际执行全量用例；单测覆盖率只能以手工命令测得（92.71%，高于阈值 70%，基线 93.82% 基本持平）。建议主控把命令细化为 `python -m pytest -q tests/unit --cov=chat_harness --cov-fail-under=70` 与 `python -m pytest -q tests/functional`。
-3. **同一会话重启续聊时 records 文件按本次运行重写**：`record.py` 契约"只写不读"不变，所以无法在重启后把历史记录行续写到同一文件；会话内容本身由快照完整保留。已在 README §运行期行为/多会话与持久化、AGENTS §5.7、USAGE §8.3 明示；需要每次一份完整流水时用 `--new-session`（设计授权范围内，未改 record 契约）。
-4. **多实例后写覆盖先写**（设计 C-12 范围外）：同会话多开只提示不阻断，最后写入者的快照生效；提示含占用者会话 ID 与 PID。
-5. 快照写失败后本次运行不再持久化（设计 §5.2"降级后不再写"），摘要标注"（会话未持久化）"；下次启动按磁盘最后完整快照恢复。
-6. 会话切换时 `app._rebind_record` 重建 `RecordWriter`（因为 `record.py` 零改动，且 `<id>.json ↔ <id>.jsonl` 必须一一对应）；降级状态在同一次运行内延续。
+1. **同一会话重启续聊时 records 文件按本次运行重写**：`record.py` 契约"只写不读"不变，所以无法在重启后把历史记录行续写到同一文件；会话内容本身由快照完整保留。已在 README §运行期行为/多会话与持久化、AGENTS §5.7、USAGE §8.3 明示；需要每次一份完整流水时用 `--new-session`（设计授权范围内，未改 record 契约）。
+2. **多实例后写覆盖先写**（设计 C-12 范围外）：同会话多开只提示不阻断，最后写入者的快照生效；提示含占用者会话 ID 与 PID。
+3. 快照写失败后本次运行不再持久化（设计 §5.2"降级后不再写"），摘要标注"（会话未持久化）"；下次启动按磁盘最后完整快照恢复。
+4. 会话切换时 `app._rebind_record` 重建 `RecordWriter`（因为 `record.py` 零改动，且 `<id>.json ↔ <id>.jsonl` 必须一一对应）；降级状态在同一次运行内延续。
+5. `tests/acceptance` 不在四类配置命令内（随 `pytest` 全量回归覆盖），验收级证据需测试阶段另行执行；本次手工全量回归通过。
 
 ## 5. 代码指纹
 
-- 提交本报告时的代码分支：`de3a2e8`（实现）→ `468dae9`（测试基础设施修复）→ `2ca01ef`（agents-guide v2 文档）
+- 代码分支 HEAD（提交本报告前）：`46738b0f9a53472bcaf2c6891c6baef8231054af0d710d89236298e5bdc94270`
+- 代码提交链：`de3a2e8`（实现）→ `468dae9`（测试基础设施修复）→ `3850d78`/`2ca01ef`/`52dca37` 等为流程落库的设计/AGENTS/dev-report 文档提交
 - base..HEAD 文件规模：`git diff --name-status 2c42736..HEAD` = 29 个文件（5 新增、24 修改；其中
   `docs/REQ-20261202-001/agents-guide.md` 由流程生成）
-- 证据指纹：EV-005/EV-006 `fingerprint=5acbb5a062`（本次验证时的代码指纹；之后仅 agents-guide/dev-report 文档提交）
+- 证据指纹：EV-007～EV-010 均为 `5acbb5a06289fff95667984c90cd291b79a3d56b9ea0101e878e3fc45bc247ee`
 - 报告落库会产生新的 docs 提交，最终 HEAD 以 `git log --oneline -1` 为准
 
 ## 6. 提交/版本
