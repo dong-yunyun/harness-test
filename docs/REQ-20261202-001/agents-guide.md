@@ -31,7 +31,7 @@
 | 默认值与来源判定 | `src/chat_harness/config.py` | 默认模型/地址/环境变量名/`sessions` 目录名/`.last-session` 文件名只在此处定义 |
 | 命令表 | `src/chat_harness/commands.py` | `COMMANDS` 是七个命令的唯一来源，`help_text()` 由表生成；`parse` 支持"命令 + 参数" |
 | 记录格式 | `src/chat_harness/record.py` | 字段白名单 `ts/session/role/content/model`（assistant 加 `tokens`/`usageStatus`）；无密钥字段；**只写不读**；可被 `/delete` 物理删除，删除走 `unlink`，不读取内容 |
-| 会话存储 | `src/chat_harness/session_store.py` | 快照 10 键白名单、别名解析、指针、删除；`StoreOutcome.kind` 是唯一失败分类（不新增退出码） |
+| 会话存储 | `src/chat_harness/session_store.py` | 快照 10 键白名单、别名解析（ID 精确 → 别名（含纯数字别名、重名按最近使用）→ 数字序号）、指针、删除；`StoreOutcome.kind` 是唯一失败分类（不新增退出码） |
 | 输入判定 | `src/chat_harness/input_guard.py` | 优先级：缓冲重提（仅空白输入时）> 空输入 > 超长 4000 > 斜杠命令 > 普通消息 |
 
 ### 2.2 四层 + 横切（严格单向依赖）
