@@ -14,6 +14,7 @@
 | `requirement.md` | 原始需求与提出人信息 |
 | `design-simple.md` | 简易设计（澄清+设计合并，简易模式） |
 | `reviews/simple_review-r1.md` | 评审记录 |
+| `reviews/simple_review-r2.md` | 评审记录 |
 
 ## 版本说明
 
