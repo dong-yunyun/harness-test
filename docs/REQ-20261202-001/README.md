@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261202-001
 - 类型：normal
-- 阶段：code_review（代码评审）
+- 阶段：test_design（测试设计）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261202-001/`
 - 版本化副本（本目录）：`docs/REQ-20261202-001/`，随代码提交，历史即版本
@@ -13,8 +13,10 @@
 |---|---|
 | `requirement.md` | 原始需求与提出人信息 |
 | `design-simple.md` | 简易设计（澄清+设计合并，简易模式） |
+| `traceability.md` | REQ→FP→TP 追溯矩阵 |
 | `dev-report.md` | 开发完成报告（含验证证据） |
 | `agents-guide.md` | AI 编码参考（同步到代码库根 AGENTS.md） |
+| `test-plan.md` | 测试计划 |
 | `reviews/code_review-r1.md` | 评审记录 |
 | `reviews/code_review-r2.md` | 评审记录 |
 | `reviews/simple_review-r1.md` | 评审记录 |
