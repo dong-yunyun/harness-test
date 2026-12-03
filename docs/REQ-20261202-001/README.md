@@ -16,6 +16,7 @@
 | `dev-report.md` | 开发完成报告（含验证证据） |
 | `agents-guide.md` | AI 编码参考（同步到代码库根 AGENTS.md） |
 | `reviews/code_review-r1.md` | 评审记录 |
+| `reviews/code_review-r2.md` | 评审记录 |
 | `reviews/simple_review-r1.md` | 评审记录 |
 | `reviews/simple_review-r2.md` | 评审记录 |
 | `reviews/simple_review-r3.md` | 评审记录 |
