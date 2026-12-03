@@ -161,7 +161,12 @@ def read_tree(directory: Path) -> dict[str, bytes]:
 
 
 def table_rows(stdout: str) -> list[dict]:
-    """解析 `/list`（及无参选择）打印的会话表行，返回结构化行。"""
+    """解析 `/list`（及无参选择）打印的会话表行，返回结构化行。
+
+    行格式（`render.sessions_table`，设计 §4.3）：`<序号>  {*|空格} <别名>   <ID>  <轮次> 轮  <时间>`。
+    当前会话行在别名前多一个 `*` 记号（mark 列），非当前行该位置被空白合并，
+    因此 `*` 只在"紧邻 ID 之前"的倒数第二个 token 上；别名恒为 ID 前一个 token。
+    """
     rows: list[dict] = []
     for line in stdout.splitlines():
         head = re.match(r"^\s+(\d+)\s+(.*)$", line)
@@ -171,14 +176,14 @@ def table_rows(stdout: str) -> list[dict]:
         position = next(
             (index for index, token in enumerate(tokens) if ID_PATTERN.fullmatch(token)), None
         )
-        if position is None or position == 0 or len(tokens) < position + 4:
+        if position is None or len(tokens) < position + 4:
             continue
-        marked = tokens[position - 1] == "*"
+        marked = position >= 2 and tokens[position - 2] == "*"
         rows.append(
             {
                 "index": int(head.group(1)),
                 "mark": "*" if marked else " ",
-                "alias": tokens[position - 2] if marked else tokens[position - 1],
+                "alias": tokens[position - 1],
                 "id": tokens[position],
                 "turns": int(tokens[position + 1]),
                 "last_used": tokens[position + 3],
