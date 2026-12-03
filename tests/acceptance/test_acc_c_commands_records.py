@@ -57,9 +57,9 @@ def test_tc026_too_long_input_is_rejected_and_retained(run_harness, ok_stub) -> 
     assert ok_stub.last_body()["messages"][-1]["content"] == "短消息"
 
 
-# --- TC-027 / TP-010 / REQ-009：未定义命令不发送、记录不变 ---
+# --- TC-027 / TP-010 / REQ-009：未定义命令不发送、记录不变（/delete 已是合法命令） ---
 def test_tc027_undefined_commands_keep_record(run_harness, ok_stub, tmp_path: Path) -> None:
-    run = run_harness(["第一问", "/delete", "/usage", "/exit"], base_url=ok_stub.base_url)
+    run = run_harness(["第一问", "/rename", "/usage", "/exit"], base_url=ok_stub.base_url)
 
     assert run.code == 0
     assert run.stdout.count("不支持的命令，可用命令见 /help") == 2
@@ -69,14 +69,26 @@ def test_tc027_undefined_commands_keep_record(run_harness, ok_stub, tmp_path: Pa
     assert len(acc.read_jsonl(files[0])) == 2  # 记录仍在且行数不变
 
 
-# --- TC-028 / TP-017 / REQ-004 / REQ-009：/help 内容与"无记录开关/删除命令" ---
-def test_tc028_help_lists_three_commands_only(run_harness, ok_stub) -> None:
+# --- TC-028 / TP-017 / REQ-004 / REQ-009：/help 内容与"无记录开关" ---
+def test_tc028_help_lists_commands(run_harness, ok_stub) -> None:
     run = run_harness(["/help", "/exit"], base_url=ok_stub.base_url)
 
     assert run.code == 0
-    for token in ("/help", "/reset", "/exit", "--model", "--base-url", "--help"):
+    for token in (
+        "/help",
+        "/reset",
+        "/exit",
+        "/new",
+        "/list",
+        "/switch",
+        "/delete",
+        "--model",
+        "--base-url",
+        "--help",
+        "--new-session",
+    ):
         assert token in run.stdout
-    for forbidden in ("/usage", "/delete", "/clear", "记录开关", "关闭记录"):
+    for forbidden in ("/usage", "/clear", "记录开关", "关闭记录"):
         assert forbidden not in run.stdout
     assert ok_stub.request_count == 0
 
@@ -92,13 +104,14 @@ def test_tc029_exit_summary_and_real_path(run_harness, ok_stub) -> None:
     assert path.read_text(encoding="utf-8").strip() != ""
 
 
-# --- TC-030 / TP-019 / REQ-004：/usage、/delete、/clear、/model 等一律不受支持 ---
-def test_tc030_only_three_commands_exist(run_harness, ok_stub, tmp_path: Path) -> None:
-    commands = ["/usage", "/delete", "/clear", "/model", "/HELP", "/help extra"]
-    run = run_harness(["第一问", *commands, "/exit"], base_url=ok_stub.base_url)
+# --- TC-030 / TP-019 / REQ-004：/usage、/clear、/rename、/model 等一律不受支持 ---
+def test_tc030_only_seven_commands_exist(run_harness, ok_stub, tmp_path: Path) -> None:
+    commands = ["/usage", "/clear", "/model", "/rename", "/HELP", "/delete_all"]
+    run = run_harness(["第一问", *commands, "/help extra", "/exit"], base_url=ok_stub.base_url)
 
     assert run.code == 0
     assert run.stdout.count("不支持的命令，可用命令见 /help") == len(commands)
+    assert "命令 /help 不接受参数（用法：/help）" in run.stdout
     assert "上下文已清空" not in run.stdout  # 大小写/带参数不当命令
     assert "可用命令与启动参数" not in run.stdout  # 未输出帮助正文
     assert ok_stub.request_count == 1
@@ -184,11 +197,17 @@ def test_tc034_second_instance_hint_and_isolation(run_harness, ok_stub, tmp_path
     assert first.code == 0
     assert not (directory / lockfile.LOCK_FILENAME).exists()  # 自建锁已释放
 
-    foreign = lockfile.acquire(directory, "20260101-000000-abcd")
+    foreign = lockfile.acquire(directory, "session-20260101-000000-abcd")
     try:
-        second = run_harness(["第二问", "/exit"], base_url=ok_stub.base_url, record_dir=directory)
+        second = run_harness(
+            ["第二问", "/exit"],
+            base_url=ok_stub.base_url,
+            record_dir=directory,
+            argv=["--new-session"],
+        )
         assert second.code == 0
         assert second.stdout.count("另一个会话") == 1  # 明确提示、不阻断
+        assert "session-20260101-000000-abcd" in second.stdout  # 提示含占用者会话 ID
         assert (directory / lockfile.LOCK_FILENAME).exists()  # 他人锁不得删除
     finally:
         foreign.release()
@@ -245,7 +264,7 @@ def test_tc036_record_failure_at_zero_turns(run_harness, ok_stub, tmp_path: Path
     assert acc.record_files(acc.records_dir(tmp_path)) == []
 
 
-# --- TC-037 / TP-042 / REQ-009：正常退出后文件完整；重启不补写、不重复 ---
+# --- TC-037 / TP-042 / REQ-009：正常退出后文件完整；新会话不补写、不重复 ---
 def test_tc037_record_complete_and_not_rewritten(run_harness, ok_stub, tmp_path: Path) -> None:
     first = run_harness(["第一问", "第二问", "/exit"], base_url=ok_stub.base_url)
     assert first.code == 0
@@ -254,7 +273,7 @@ def test_tc037_record_complete_and_not_rewritten(run_harness, ok_stub, tmp_path:
     old = files[0]
     assert len(acc.read_jsonl(old)) == 4
 
-    second = run_harness(["第三问", "/exit"], base_url=ok_stub.base_url)
+    second = run_harness(["第三问", "/exit"], base_url=ok_stub.base_url, argv=["--new-session"])
     assert second.code == 0
     assert len(acc.read_jsonl(old)) == 4  # 旧文件不被补写
     new_files = [path for path in acc.record_files(acc.records_dir(tmp_path)) if path != old]
@@ -271,7 +290,12 @@ def test_tc037_record_complete_and_not_rewritten(run_harness, ok_stub, tmp_path:
     assert [record["role"] for record in records] == ["user", "assistant", "user", "assistant"]
     assert len(records) == 4
 
-    after = run_harness(["第六问", "/exit"], base_url=ok_stub.base_url, record_dir=crash_dir)
+    after = run_harness(
+        ["第六问", "/exit"],
+        base_url=ok_stub.base_url,
+        record_dir=crash_dir,
+        argv=["--new-session"],
+    )
     assert after.code == 0
     assert len(acc.read_jsonl(crashed[0])) == 4  # 不补写、不重复
     assert len(acc.record_files(crash_dir)) == 2
@@ -279,15 +303,17 @@ def test_tc037_record_complete_and_not_rewritten(run_harness, ok_stub, tmp_path:
 
 # --- TC-038（独立边界）/ REQ-004：EOF、提示处 Ctrl+C、重复 /reset 的收尾语义 ---
 def test_tc038_eof_interrupt_and_repeated_reset(run_harness, ok_stub) -> None:
-    eof_run = run_harness(["第一问", drivers.ScriptedInput.EOF], base_url=ok_stub.base_url)
+    eof_run = run_harness(["第一问", drivers.ScriptedInput.EOF], base_url=ok_stub.base_url, argv=["--new-session"])
     assert eof_run.code == 0
     assert "会话结束：1 轮" in acc.summary_line(eof_run.stdout)
 
-    interrupt_run = run_harness(["第一问", drivers.ScriptedInput.INTERRUPT], base_url=ok_stub.base_url)
+    interrupt_run = run_harness(
+        ["第一问", drivers.ScriptedInput.INTERRUPT], base_url=ok_stub.base_url, argv=["--new-session"]
+    )
     assert interrupt_run.code == 0
     assert "会话结束：1 轮" in acc.summary_line(interrupt_run.stdout)
 
-    reset_run = run_harness(["/reset", "/reset", "/exit"], base_url=ok_stub.base_url)
+    reset_run = run_harness(["/reset", "/reset", "/exit"], base_url=ok_stub.base_url, argv=["--new-session"])
     assert reset_run.code == 0
     assert reset_run.stdout.count("上下文已清空（会话记录保留）") == 2  # 幂等且每次确认
     assert "会话结束：0 轮，累计 0 tokens" in acc.summary_line(reset_run.stdout)

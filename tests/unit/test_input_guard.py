@@ -62,7 +62,7 @@ def test_wb039_emoji_counts_as_characters() -> None:
     assert verdict.kind is VerdictKind.TOO_LONG
 
 
-# --- WB-040：未定义斜杠 vs 三命令 vs 普通消息（含注入串） ---
+# --- WB-040：未定义斜杠 vs 控制命令 vs 普通消息（含注入串） ---
 @pytest.mark.parametrize(
     "line, kind",
     [
@@ -70,6 +70,10 @@ def test_wb039_emoji_counts_as_characters() -> None:
         ("/help", VerdictKind.COMMAND),
         ("/reset", VerdictKind.COMMAND),
         ("/exit", VerdictKind.COMMAND),
+        ("/new 工作", VerdictKind.COMMAND),
+        ("/list", VerdictKind.COMMAND),
+        ("/switch 生活", VerdictKind.COMMAND),
+        ("/delete 2", VerdictKind.COMMAND),
         ("测试; rm -rf C:\\temp", VerdictKind.MESSAGE),
         ("$(whoami)", VerdictKind.MESSAGE),
         ("a | b", VerdictKind.MESSAGE),
@@ -82,7 +86,7 @@ def test_wb040_dispatch(line: str, kind: VerdictKind) -> None:
 
 
 def test_wb040_undefined_command_notice() -> None:
-    verdict = evaluate("/delete", InputBuffer(), LIMITS)
+    verdict = evaluate("/delete_all", InputBuffer(), LIMITS)
     assert verdict.kind is VerdictKind.UNDEFINED_COMMAND
     assert verdict.notice == "不支持的命令，可用命令见 /help"
 

@@ -131,14 +131,14 @@ def test_tc017_reset_clears_context(run_harness, tmp_path: Path) -> None:
     assert len(acc.read_jsonl(files[0])) == 4
 
 
-# --- TC-018 / TP-015 / REQ-009：重启不把记录加载进上下文 ---
+# --- TC-018 / TP-015 / REQ-009：新会话不把记录加载进上下文（快照恢复另由 TP-009 覆盖） ---
 def test_tc018_restart_does_not_load_records(run_harness, ok_stub, tmp_path: Path) -> None:
     first = run_harness(["我的名字是 A。", "/exit"], base_url=ok_stub.base_url)
     assert first.code == 0
     files_after_first = acc.record_files(acc.records_dir(tmp_path))
     assert len(files_after_first) == 1
 
-    second = run_harness(["我叫什么名字？", "/exit"], base_url=ok_stub.base_url)
+    second = run_harness(["我叫什么名字？", "/exit"], base_url=ok_stub.base_url, argv=["--new-session"])
 
     assert second.code == 0
     assert ok_stub.last_body()["messages"] == [{"role": "user", "content": "我叫什么名字？"}]
@@ -153,7 +153,7 @@ def test_tc019_context_limit_boundary(run_harness) -> None:
     # ① 历史 31,999 + 1 字符 = 32,000 → 允许发送（守卫为 `>`，等于上限通过）
     transport = acc.InProcessTransport(reply="答" * 4000)
     lines = ["问" * 4000, "问" * 4000, "问" * 4000, "问" * 3999, "短", "/exit"]
-    run = run_harness(lines, base_url="http://in-process.invalid/v1", transport=transport)
+    run = run_harness(lines, base_url="http://in-process.invalid/v1", transport=transport, argv=["--new-session"])
     assert run.code == 0
     assert "上下文超出上限" not in run.stdout
     assert transport.request_count == 5
@@ -161,7 +161,7 @@ def test_tc019_context_limit_boundary(run_harness) -> None:
     # ② 历史 32,000 + 1 字符 = 32,001 → 拒绝、0 请求、历史未被截断
     transport = acc.InProcessTransport(reply="答" * 4000)
     lines = ["问" * 4000, "问" * 4000, "问" * 4000, "问" * 4000, "短", "/reset", "重来一问", "/exit"]
-    run = run_harness(lines, base_url="http://in-process.invalid/v1", transport=transport)
+    run = run_harness(lines, base_url="http://in-process.invalid/v1", transport=transport, argv=["--new-session"])
     assert run.code == 0
     assert "上下文超出上限" in run.stdout
     assert "建议 /reset" in run.stdout

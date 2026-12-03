@@ -26,14 +26,23 @@ class UsageDelta:
 
 
 class Session:
-    """内存会话：消息列表 + 轮次计数 + 上下文估算。"""
+    """内存会话：消息列表 + 轮次计数 + 上下文估算。
 
-    def __init__(self) -> None:
-        self.messages: list[Message] = []
+    构造关键字参数仅供恢复（切换/启动恢复）使用；方法签名与方法内的判定口径不变。
+    """
+
+    def __init__(
+        self,
+        *,
+        messages: list[Message] | tuple[Message, ...] = (),
+        turn_no: int = 0,
+        completed_turns: int = 0,
+    ) -> None:
+        self.messages: list[Message] = list(messages)
         #: 已开始的轮次（进入请求即 +1；重试不重复计）
-        self.turn_no = 0
+        self.turn_no = int(turn_no)
         #: 已完成的轮次（整轮成功后 +1，退出摘要使用）
-        self.completed_turns = 0
+        self.completed_turns = int(completed_turns)
 
     def begin_turn(self) -> int:
         """进入一轮请求：轮号 +1（设计 ST-13；重试不重复计）。"""
@@ -79,6 +88,18 @@ class UsageLedger:
             self.unavailable_turns += 1
         self._deltas.append(delta)
         return delta
+
+    def restore(self, in_total: int, out_total: int, unavailable_turns: int) -> None:
+        """用快照里的累计值重置台账（切换 / 启动恢复的唯一入口）。
+
+        快照只保存累计值、不保存逐轮增量，所以恢复时同时清空 `_deltas`，保证
+        `totals()` 与 `deltas` 口径一致。私有字段只在类内清理，调用方
+        （`session_store.apply`）不再直接触碰 `_deltas`。
+        """
+        self.in_total = int(in_total)
+        self.out_total = int(out_total)
+        self.unavailable_turns = int(unavailable_turns)
+        self._deltas.clear()
 
     def totals(self) -> tuple[int, int]:
         return self.in_total, self.out_total

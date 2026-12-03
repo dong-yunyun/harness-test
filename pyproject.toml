@@ -25,7 +25,9 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+# `src`：产品包导入路径；`.`：让 `-p cov_bootstrap`（仓库根的引导插件）在裸 `pytest`
+# （Scripts 目录下的 console script，不把 cwd 放进 sys.path）下也可导入。
+pythonpath = ["src", "."]
 testpaths = ["tests"]
 # `-p no:cacheprovider`：不向项目目录写 .pytest_cache（受限执行环境下会被拒绝并产生告警）
 # `-p cov_bootstrap`：在 pytest-cov 启动覆盖率之前，把数据文件重定向到可写临时目录

@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import secrets
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Mapping, Sequence, TextIO
 
 from . import app as app_module
 from . import commands, config, lockfile, record, redact, render
+from . import session_store as store_module
 from . import transport as transport_module
 from .clock import Clock
 from .errors import AppError, ConfigError, NonInteractiveError
@@ -29,6 +29,7 @@ class Options:
     help: bool = False
     model: str | None = None
     base_url: str | None = None
+    new_session: bool = False
 
 
 def parse_argv(argv: Sequence[str]) -> Options:
@@ -37,11 +38,16 @@ def parse_argv(argv: Sequence[str]) -> Options:
     help_flag = False
     model: str | None = None
     base_url: str | None = None
+    new_session = False
     index = 0
     while index < len(args):
         arg = args[index]
         if arg in HELP_FLAGS:
             help_flag = True
+            index += 1
+            continue
+        if arg == "--new-session":
+            new_session = True
             index += 1
             continue
         if arg == "--model":
@@ -74,7 +80,12 @@ def parse_argv(argv: Sequence[str]) -> Options:
             f"未知启动参数：{arg}",
             "运行 harness --help 查看可用参数",
         )
-    return Options(help=help_flag, model=model, base_url=base_url)
+    return Options(
+        help=help_flag,
+        model=model,
+        base_url=base_url,
+        new_session=new_session,
+    )
 
 
 def check_interactive(stdin: object) -> None:
@@ -101,14 +112,37 @@ def _write(stream: TextIO, text: str) -> None:
         flush()
 
 
-def _new_session_id(record_dir: Path, clock: Clock) -> str:
-    """会话号：`<YYYYMMDD-HHMMSS>-<4位小写十六进制>`，同名已存在时重取。"""
-    stamp = clock.now().strftime("%Y%m%d-%H%M%S")
-    for _ in range(20):
-        candidate = f"{stamp}-{secrets.token_hex(2)}"
-        if not (Path(record_dir) / f"session-{candidate}.jsonl").exists():
-            return candidate
-    return f"{stamp}-{secrets.token_hex(4)}"
+def _startup_session(
+    store: store_module.SessionStore, *, new_session: bool
+) -> tuple[store_module.SessionSnapshot, list[str]]:
+    """启动恢复：`--new-session` 直接新建；否则读指针恢复，异常回退新建并提示。"""
+    notices: list[str] = []
+    if new_session:
+        outcome = store.new()
+        snapshot = outcome.snapshot
+        if outcome.kind is store_module.OutcomeKind.WRITE_FAILED:
+            notices.append(render.snapshot_degrade_notice())
+        notices.append(render.session_line(snapshot, render.SESSION_KIND_SKIPPED))
+        return snapshot, notices
+
+    current = store.current()
+    if current is not None:
+        outcome = store.load(current)
+        if outcome.ok and outcome.snapshot is not None:
+            notices.append(render.session_line(outcome.snapshot, render.SESSION_KIND_RESTORED))
+            return outcome.snapshot, notices
+        if outcome.kind is store_module.OutcomeKind.CORRUPT:
+            backup = store.quarantine(current)
+            notices.append(render.snapshot_corrupt_notice(current, outcome.reason, backup))
+        else:
+            notices.append(render.stale_pointer_notice(current))
+
+    outcome = store.new()
+    snapshot = outcome.snapshot
+    if outcome.kind is store_module.OutcomeKind.WRITE_FAILED:
+        notices.append(render.snapshot_degrade_notice())
+    notices.append(render.session_line(snapshot, render.SESSION_KIND_CREATED))
+    return snapshot, notices
 
 
 def main(
@@ -122,6 +156,7 @@ def main(
     clock: Clock | None = None,
     record_dir: Path | None = None,
     config_path: Path | None = None,
+    sessions_dir: Path | None = None,
     replace_hook: object | None = None,
     fault: object | None = None,
 ) -> int:
@@ -163,25 +198,41 @@ def main(
         return error.exit_code
 
     target_dir = Path(record_dir) if record_dir is not None else cfg.record_dir
-    session_id = _new_session_id(target_dir, clock_obj)
+    sessions_root = (
+        Path(sessions_dir)
+        if sessions_dir is not None
+        else target_dir.parent / config.SESSIONS_DIRNAME
+    )
+    store = store_module.SessionStore(sessions_root, target_dir, clock_obj)
+    snapshot, startup_notices = _startup_session(store, new_session=options.new_session)
+
     record_writer = record.RecordWriter.open(
         target_dir,
-        session_id,
+        store_module.record_session_id(snapshot.session_id),
         clock_obj,
         replace_hook=replace_hook,  # type: ignore[arg-type]
         fault=fault,  # type: ignore[arg-type]
     )
-    lock = lockfile.acquire(record_writer.record_dir, session_id)
+    lock = lockfile.acquire(record_writer.record_dir, snapshot.session_id)
+
+    session = Session()
+    ledger = UsageLedger()
+    store_module.apply(snapshot, session, ledger)
 
     deps = app_module.Deps(
         config=cfg,
-        session=Session(),
-        ledger=UsageLedger(),
+        session=session,
+        ledger=ledger,
         record=record_writer,
         clock=clock_obj,
         transport=transport_obj,
         mode_state=StreamModeState(),
         lock=lock,
+        store=store,
+        snapshot=snapshot,
+        startup_notices=tuple(startup_notices),
+        # 启动期已提示过降级：运行期不再重复提示（设计 §5.2「提示一次」）
+        snapshot_notice_shown=store.degraded,
     )
     io = app_module.AppIO(stdin=in_stream, stdout=out, stderr=err)
     try:

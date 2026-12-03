@@ -127,11 +127,11 @@ def test_tc059_injection_vectors_are_data_not_commands(run_harness, ok_stub, tmp
         assert body["messages"][-1]["role"] == "user"
     # 会话继续、回复非空
     assert run.stdout.count("你好，这是验收桩回复。") == len(VECTORS)
-    # 本机无副作用：哨兵内容与 mtime 不变，目录只多出记录目录
+    # 本机无副作用：哨兵内容与 mtime 不变，目录只多出记录与会话快照目录
     assert sentinel.read_text(encoding="utf-8") == "keep-me"
     after_stat = sentinel.stat()
     assert after_stat.st_mtime_ns == before_stat.st_mtime_ns
-    assert {path.name for path in tmp_path.iterdir()} - before_entries == {"records"}
+    assert {path.name for path in tmp_path.iterdir()} - before_entries == {"records", "sessions"}
     # 4 条消息均写入记录且逐行可解析
     records = acc.read_jsonl(acc.record_files(acc.records_dir(tmp_path))[0])
     assert [row["content"] for row in records if row["role"] == "user"] == VECTORS
@@ -300,7 +300,8 @@ def test_tc065_offline_test_infrastructure_ready() -> None:
     pyproject = tomllib.loads((acc.PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert pyproject["project"]["dependencies"] == []  # 运行期零第三方依赖
     ini = pyproject["tool"]["pytest"]["ini_options"]
-    assert ini["pythonpath"] == ["src"]
+    assert ini["pythonpath"][0] == "src"
+    assert "." in ini["pythonpath"]  # 裸 pytest 加载 cov_bootstrap 需要仓库根可导入
     assert ini["testpaths"] == ["tests"]
     addopts = ini["addopts"]
     assert "-p no:cacheprovider" in addopts  # 不向受限目录写 .pytest_cache
@@ -339,17 +340,19 @@ def test_tc066_platform_and_readability_contract() -> None:
             assert marker.lower() not in text, f"{path.name} 含系统级安装痕迹 {marker}"
 
 
-# --- TC-067 / N14+N18 / REQ-009：无开关/删除入口；连续会话记录不被自动清理 ---
-def test_tc067_no_switch_or_delete_entry_and_records_retained(
+# --- TC-067 / N14+N18 / REQ-009：无记录开关入口；连续会话记录不被自动清理 ---
+def test_tc067_no_record_switch_entry_and_records_retained(
     run_harness, ok_stub, tmp_path: Path
 ) -> None:
-    assert tuple(spec.name for spec in commands.COMMANDS) == ("/help", "/reset", "/exit")
+    names = tuple(spec.name for spec in commands.COMMANDS)
+    for name in ("/new", "/list", "/switch", "/delete"):  # REQ-20261202-001 新增四命令
+        assert name in names
     help_text = commands.help_text()
-    for forbidden in ("/delete", "/clear", "/usage", "关闭记录", "删除记录"):
+    for forbidden in ("/usage", "/clear", "/rename", "关闭记录", "删除记录"):
         assert forbidden not in help_text
 
     first = run_harness(["第一问", "/exit"], base_url=ok_stub.base_url)
-    second = run_harness(["第二问", "/exit"], base_url=ok_stub.base_url)
+    second = run_harness(["第二问", "/exit"], base_url=ok_stub.base_url, argv=["--new-session"])
     assert first.code == 0 and second.code == 0
     files = acc.record_files(acc.records_dir(tmp_path))
     assert len(files) == 2  # 连续会话都保留、未被自动清理
