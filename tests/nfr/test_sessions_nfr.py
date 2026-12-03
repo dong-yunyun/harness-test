@@ -264,7 +264,21 @@ def test_nfr07_snapshot_encoding_is_windows_utf8_stable(tmp_path: Path) -> None:
 # --- NFR-08 / 可维护性：会话存储不反向依赖呈现层/入口层 ---
 def test_nfr08_session_store_has_no_reverse_dependency() -> None:
     source = (PROJECT_ROOT / "src" / "chat_harness" / "session_store.py").read_text(encoding="utf-8")
-    dotted = set(re.findall(r"from\s+\.(\w+)\s+import", source))
-    dotted |= {name.strip() for name in re.findall(r"from\s+\.\s+import\s+([\w,\s]+)", source) for name in name.split(",")}
-    assert {"render", "app", "cli"}.isdisjoint(dotted), f"session_store 反向依赖：{dotted}"
+    absolute = set(re.findall(r"^(?:from|import)\s+([\w.]+)", source, re.MULTILINE))
+    relative: set[str] = set()
+    for line in source.splitlines():
+        single = re.match(r"\s*from\s+\.(\w+)\s+import\b", line)
+        if single is not None:
+            relative.add(single.group(1))
+            continue
+        plain = re.match(r"\s*from\s+\.\s+import\b(.*)$", line)
+        if plain is not None:
+            relative.update(
+                part.strip() for part in plain.group(1).split(",") if part.strip()
+            )
+    assert {"render", "app", "cli"}.isdisjoint(
+        {name.strip(".").split(".")[-1] for name in relative | absolute}
+    ), f"session_store 反向依赖呈现层/入口层：{sorted(relative | absolute)}"
+    # 设计 §5.3：会话存储只依赖会话层与更低层
+    assert relative <= {"config", "clock", "session", "errors"}, sorted(relative)
     assert "SessionStore" in source  # 模块职责对得上（会话存储入口存在）
