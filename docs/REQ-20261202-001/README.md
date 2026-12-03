@@ -2,8 +2,8 @@
 
 - 需求 ID：REQ-20261202-001
 - 类型：normal
-- 阶段：testing（测试执行）
-- 状态：active
+- 阶段：ga（GA 交付）
+- 状态：delivered
 - 事实源（权威）：`.requirements/REQ-20261202-001/`
 - 版本化副本（本目录）：`docs/REQ-20261202-001/`，随代码提交，历史即版本
 
@@ -18,6 +18,7 @@
 | `agents-guide.md` | AI 编码参考（同步到代码库根 AGENTS.md） |
 | `test-plan.md` | 测试计划 |
 | `test-report.md` | 测试报告 |
+| `ga.md` | GA 交付文档 |
 | `reviews/code_review-r1.md` | 评审记录 |
 | `reviews/code_review-r2.md` | 评审记录 |
 | `reviews/simple_review-r1.md` | 评审记录 |
